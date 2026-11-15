@@ -13,6 +13,9 @@ import { ConfirmDialog } from "@/components/overlays/confirm-dialog";
 import { SegmentedControl } from "@/components/ui/tabs";
 import { apiFetch } from "@/lib/api";
 import { humanize } from "@/lib/status";
+import { useQueryParams } from "@/lib/use-query-params";
+
+const statuses = ["active", "completed", "revoked", "expired", "all"] as const;
 
 interface GrantRow {
   id: string;
@@ -33,7 +36,12 @@ interface GrantRow {
 export default function AgentGrantsPage() {
   const queryClient = useQueryClient();
   const [selectedGrant, setSelectedGrant] = useState<GrantRow>();
-  const [status, setStatus] = useState<GrantRow["status"] | "all">("active");
+  // The filter lives in the URL so a filtered view can be shared and survives a reload.
+  const [parameters, updateParameters] = useQueryParams();
+  const requested = parameters.get("status");
+  const status = statuses.find((value) => value === requested) ?? "active";
+  const setStatus = (value: (typeof statuses)[number]) =>
+    updateParameters({ status: value === "active" ? undefined : value });
   const grants = useQuery({
     queryKey: ["agent-grants"],
     queryFn: () => apiFetch<{ data: GrantRow[] }>("/api/v1/agent-grants"),
@@ -86,6 +94,7 @@ export default function AgentGrantsPage() {
           description="Authometry could not load agent grants. Check your connection, then retry."
           headingLevel="h2"
           onRetry={() => void grants.refetch()}
+          retrying={grants.isRefetching}
           title="Unable to load grants"
         />
       ) : rows.length ? (
@@ -115,8 +124,12 @@ export default function AgentGrantsPage() {
                       />
                     </div>
                     <div className="flex flex-wrap items-center gap-2 text-[13px]">
-                      <span className="inline-flex items-center gap-1.5 text-[var(--text-secondary)]">
-                        <UserRound aria-hidden="true" className="size-3.5" /> {grant.subject_name}
+                      <span
+                        className="inline-flex items-center gap-1.5 text-[var(--text-secondary)]"
+                        title={grant.subject_email}
+                      >
+                        <UserRound aria-hidden="true" className="size-3.5" />{" "}
+                        {grant.subject_name || grant.subject_email}
                       </span>
                       <ArrowRight
                         aria-hidden="true"
@@ -168,7 +181,12 @@ export default function AgentGrantsPage() {
                     </div>
                     <div className="min-w-24">
                       <p className="text-[var(--text-secondary)]">
-                        {grant.status === "active" ? "Expires" : "Expired"}
+                        {/* A revoked or completed grant may still have an expiry in the future. */}
+                        {grant.status === "active"
+                          ? "Expires"
+                          : grant.status === "expired"
+                            ? "Expired"
+                            : "Expiry"}
                       </p>
                       <p className="mt-0.5 font-medium">
                         <RelativeTime value={grant.expires_at} />

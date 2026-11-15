@@ -1,4 +1,6 @@
+import type { Metadata } from "next";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { ArrowLeft, ArrowRight, BookOpen, Braces, KeyRound, ShieldCheck } from "lucide-react";
 import { AuthometryLogo, Button, Note } from "@authometry/ui";
 import { CodeBlock } from "@/components/data-display/copyable-value";
@@ -134,12 +136,15 @@ function Article({ page }: { page: DocumentationPage }) {
         </div>
       </article>
       <aside className="hidden xl:block">
-        <div className="sticky top-8 border-l border-[var(--border)] pl-5">
+        <nav
+          aria-label="On this page"
+          className="sticky top-8 border-l border-[var(--border)] pl-5"
+        >
           <p className="mb-3 text-xs font-medium text-[var(--text-primary)]">On this page</p>
           <div className="space-y-2">
             {page.sections.map((section) => (
               <a
-                className="block text-[13px] leading-5 text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+                className="block rounded-[4px] text-[13px] leading-5 text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] focus-visible:ring-2 focus-visible:ring-[var(--focus)] focus-visible:outline-none"
                 href={`#${slugId(section.title)}`}
                 key={section.title}
               >
@@ -147,15 +152,33 @@ function Article({ page }: { page: DocumentationPage }) {
               </a>
             ))}
           </div>
-        </div>
+        </nav>
       </aside>
     </>
   );
 }
 
+export function generateStaticParams() {
+  return [{ slug: [] }, ...documentationPages.map((page) => ({ slug: page.slug.split("/") }))];
+}
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug?: string[] }>;
+}): Promise<Metadata> {
+  const path = (await params).slug?.join("/") ?? "";
+  const page = documentationPages.find((candidate) => candidate.slug === path);
+  return page
+    ? { title: `${page.title} · Docs`, description: page.summary }
+    : { title: "Documentation" };
+}
+
 export default async function DocsPage({ params }: { params: Promise<{ slug?: string[] }> }) {
   const path = (await params).slug?.join("/") ?? "";
   const selected = documentationPages.find((page) => page.slug === path);
+  // A mistyped or outdated link should say so instead of quietly showing the index.
+  if (path && !selected) notFound();
   return (
     <div className="mx-auto min-h-screen max-w-[1440px] pt-[max(1.5rem,env(safe-area-inset-top))] pr-[max(1.25rem,env(safe-area-inset-right))] pb-[max(1.5rem,env(safe-area-inset-bottom))] pl-[max(1.25rem,env(safe-area-inset-left))] md:pr-[max(2rem,env(safe-area-inset-right))] md:pl-[max(2rem,env(safe-area-inset-left))]">
       <SkipLink />

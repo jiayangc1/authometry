@@ -97,7 +97,7 @@ export function TraceTimeline({ steps }: { steps: TraceStep[] }) {
               <li className="relative border-b border-[var(--border)] last:border-0" key={item.id}>
                 <button
                   aria-current={active ? "step" : undefined}
-                  aria-label={`Step ${index + 1} of ${steps.length}, ${item.name}, ${item.status}${item.durationMs === undefined ? "" : ` in ${item.durationMs} milliseconds`}`}
+                  aria-label={`Step ${index + 1} of ${steps.length}, ${item.name}, ${item.status}${item.durationMs === undefined ? "" : `, took ${duration(item.durationMs)}`}`}
                   className={cn(
                     "relative grid min-h-[68px] w-full grid-cols-[32px_minmax(0,1fr)_auto] items-center gap-3 px-3 py-3 text-left transition-colors duration-[var(--motion-fast)] focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-[var(--focus)] focus-visible:outline-none focus-visible:ring-inset",
                     active ? "bg-[var(--surface-hover)]" : "hover:bg-[var(--surface-subtle)]",
@@ -268,13 +268,13 @@ function FieldGroup({
     <div>
       <h3 className="mb-2 text-xs font-medium text-[var(--text-secondary)]">{title}</h3>
       <dl className="divide-y divide-[var(--border)] rounded-[var(--radius-control)] border border-[var(--border)]">
-        {fields.map((field) => {
+        {fields.map((field, index) => {
           const value = Array.isArray(field.value) ? field.value.join(", ") : String(field.value);
           const technical = field.format && field.format !== "text";
           return (
             <div
               className="group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 px-3 py-2 sm:grid-cols-[130px_minmax(0,1fr)_auto]"
-              key={field.label}
+              key={`${field.label}-${index}`}
             >
               <dt className="col-span-2 text-xs text-[var(--text-secondary)] sm:col-span-1">
                 {field.label}
@@ -285,7 +285,7 @@ function FieldGroup({
                 {value}
               </dd>
               <CopyButton
-                className="opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                className="transition-opacity focus-visible:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100"
                 label={`Copy ${field.label}`}
                 value={value}
               />

@@ -54,7 +54,9 @@ function decodeJwt(token: string): Record<string, unknown> | undefined {
   try {
     const payload = token.split(".")[1];
     if (!payload) return undefined;
-    const json = atob(payload.replaceAll("-", "+").replaceAll("_", "/"));
+    // Claims are UTF-8; atob alone would garble any non-ASCII name.
+    const binary = atob(payload.replaceAll("-", "+").replaceAll("_", "/"));
+    const json = new TextDecoder().decode(Uint8Array.from(binary, (char) => char.charCodeAt(0)));
     return JSON.parse(json) as Record<string, unknown>;
   } catch {
     return undefined;
@@ -78,6 +80,8 @@ export default function PlaygroundPage() {
     status: "idle" | "pending" | "done" | "error";
     body?: string;
     idToken?: Record<string, unknown>;
+    /** The request never reached the token endpoint (offline, CORS, DNS). */
+    unreachable?: boolean;
   }>({ status: "idle" });
   const { active } = useActiveEnvironment();
   const applications = useQuery({
@@ -275,6 +279,7 @@ export default function PlaygroundPage() {
       setExchange({
         status: "error",
         body: error instanceof Error ? error.message : "The token request failed.",
+        unreachable: true,
       });
     }
   };
@@ -309,7 +314,8 @@ export default function PlaygroundPage() {
     !selectedApplication || selectedApplication.redirect_uris.includes(redirectUri);
   const hasCode = callback.some(([key]) => key === "code");
   const hasError = callback.some(([key]) => key === "error");
-  const step = exchange.status === "done" ? 3 : callback.length ? 2 : 1;
+  // 0 configuring, 1 ready to authorize, 2 redirect received, 3 tokens exchanged.
+  const step = exchange.status === "done" ? 3 : callback.length ? 2 : validation ? 0 : 1;
 
   return (
     <PageContainer>
@@ -331,7 +337,11 @@ export default function PlaygroundPage() {
           const done = index < step;
           const current = index === step || (step === 3 && index === 2);
           return (
-            <li className="flex shrink-0 items-center gap-2" key={label}>
+            <li
+              aria-current={current ? "step" : undefined}
+              className="flex shrink-0 items-center gap-2"
+              key={label}
+            >
               {index > 0 && (
                 <span
                   aria-hidden="true"
@@ -431,9 +441,10 @@ export default function PlaygroundPage() {
           {exchange.body && (
             <div className="space-y-3 border-t border-[var(--border)] p-4 sm:p-5">
               {exchange.status === "error" && (
-                <Note tone="danger">
-                  The token endpoint rejected the exchange. Confidential clients must exchange codes
-                  on the server with their client secret.
+                <Note role="alert" tone="danger">
+                  {exchange.unreachable
+                    ? "The token endpoint could not be reached. Check your connection and that this origin is allowed to call the issuer."
+                    : "The token endpoint rejected the exchange. Authorization codes are single-use and short-lived — reset to start a new request."}
                 </Note>
               )}
               <CodeBlock code={exchange.body} label="Token response" maxHeight="280px" />
@@ -562,7 +573,7 @@ export default function PlaygroundPage() {
               labelAction={
                 !callback.length && playgroundUri && redirectUri !== playgroundUri ? (
                   <button
-                    className="text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    className="rounded-[4px] text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus-visible:ring-2 focus-visible:ring-[var(--focus)] focus-visible:outline-none"
                     onClick={() => setRedirectUri(playgroundUri)}
                     type="button"
                   >

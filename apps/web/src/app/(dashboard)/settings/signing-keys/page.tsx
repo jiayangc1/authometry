@@ -38,18 +38,21 @@ export default function SigningKeysPage() {
     },
     onError: (error) => toast.error(error.message),
   });
-  const jwksUrl = `${active?.issuer ?? ""}/.well-known/jwks.json`;
+  const jwksUrl = active ? `${active.issuer}/.well-known/jwks.json` : undefined;
   return (
     <>
       <SettingsSection
         description="Keys that sign access tokens and ID tokens. Private key material is never displayed."
         footer={
           <>
-            <Button asChild size="compact" variant="ghost">
-              <a href={jwksUrl} rel="noreferrer" target="_blank">
-                View JWKS <ExternalLink aria-hidden="true" className="size-3" />
-              </a>
-            </Button>
+            {jwksUrl && (
+              <Button asChild size="compact" variant="ghost">
+                <a href={jwksUrl} rel="noreferrer" target="_blank">
+                  View JWKS <ExternalLink aria-hidden="true" className="size-3" />
+                  <span className="sr-only">(opens in a new tab)</span>
+                </a>
+              </Button>
+            )}
             <Button
               className="[&:hover_svg]:rotate-90"
               loading={rotate.isPending}
@@ -70,6 +73,7 @@ export default function SigningKeysPage() {
             description="Authometry could not load signing keys. Check your connection, then retry."
             headingLevel="h3"
             onRetry={() => void query.refetch()}
+            retrying={query.isRefetching}
             title="Unable to load signing keys"
           />
         ) : query.data?.data.length ? (
@@ -97,7 +101,13 @@ export default function SigningKeysPage() {
                 </div>
                 <StatusBadge
                   label={humanize(key.status)}
-                  tone={key.status === "active" ? "success" : "neutral"}
+                  tone={
+                    key.status === "active"
+                      ? "success"
+                      : key.status === "retiring"
+                        ? "warning"
+                        : "neutral"
+                  }
                 />
               </li>
             ))}

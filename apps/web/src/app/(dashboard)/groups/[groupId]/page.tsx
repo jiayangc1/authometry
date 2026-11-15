@@ -12,7 +12,7 @@ import { ErrorState, PageSkeleton } from "@/components/data-display/states";
 import { Breadcrumbs, PageContainer, PageHeader, SectionHeader } from "@/components/layout/page";
 import { SegmentedControl } from "@/components/ui/tabs";
 import { ConfirmDialog } from "@/components/overlays/confirm-dialog";
-import { apiFetch } from "@/lib/api";
+import { ApiClientError, apiFetch } from "@/lib/api";
 import { humanize } from "@/lib/status";
 
 interface GroupDetail {
@@ -87,17 +87,28 @@ export default function GroupDetailPage() {
   });
 
   if (!group.data) {
+    const missing = group.error instanceof ApiClientError && group.error.status === 404;
     return (
       <PageContainer>
         {group.isLoading ? (
           <PageSkeleton metrics={false} />
         ) : (
           <>
-            <Breadcrumbs items={[{ label: "Groups", href: "/groups" }, { label: "Not found" }]} />
+            <Breadcrumbs
+              items={[
+                { label: "Groups", href: "/groups" },
+                { label: missing ? "Not found" : "Unavailable" },
+              ]}
+            />
             <ErrorState
-              description="This group may have been deleted. Check your connection, then retry."
+              description={
+                missing
+                  ? "This group does not exist in this workspace. It may have been deleted."
+                  : "Authometry could not reach the API. Check your connection, then retry."
+              }
               onRetry={() => void group.refetch()}
-              title="Unable to load group"
+              retrying={group.isRefetching}
+              title={missing ? "Group not found" : "Unable to load group"}
             />
           </>
         )}

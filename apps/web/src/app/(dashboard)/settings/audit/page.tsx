@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { toast } from "sonner";
 import { Button } from "@authometry/ui";
 import { ErrorState, ListSkeleton } from "@/components/data-display/states";
@@ -51,9 +52,14 @@ export default function AuditSettingsPage() {
         description="Authometry could not load retention settings. Check your connection, then retry."
         headingLevel="h2"
         onRetry={() => void query.refetch()}
+        retrying={query.isRefetching}
         title="Unable to load retention settings"
       />
     );
+  const shortens = Boolean(
+    query.data &&
+    (traceDays < query.data.trace_retention_days || auditDays < query.data.audit_retention_days),
+  );
   const traceOptions = withCurrent([7, 30, 90, 365], traceDays);
   const auditOptions = withCurrent([30, 90, 365, 730], auditDays);
   return (
@@ -66,11 +72,30 @@ export default function AuditSettingsPage() {
       <SettingsSection
         description="How long authorization traces and audit events stay available in this workspace."
         footer={
-          <Button disabled={!isDirty} loading={save.isPending} type="submit" variant="primary">
-            Save
-          </Button>
+          <>
+            {isDirty && (
+              <Button
+                disabled={save.isPending}
+                onClick={() => {
+                  setTraceDays(query.data?.trace_retention_days ?? 30);
+                  setAuditDays(query.data?.audit_retention_days ?? 365);
+                }}
+                type="button"
+                variant="ghost"
+              >
+                Reset
+              </Button>
+            )}
+            <Button disabled={!isDirty} loading={save.isPending} type="submit" variant="primary">
+              Save
+            </Button>
+          </>
         }
-        footerHint="Expired records are deleted by a background job. Secrets are never exported."
+        footerHint={
+          shortens
+            ? "Shortening retention permanently deletes older records at the next cleanup."
+            : "Expired records are deleted by a background job."
+        }
         title="Retention"
       >
         <div className="grid gap-4 sm:grid-cols-2">
@@ -102,6 +127,16 @@ export default function AuditSettingsPage() {
           </Field>
         </div>
       </SettingsSection>
+      <SettingsSection
+        description="Configuration, security, and member changes recorded for this environment."
+        footer={
+          <Button asChild size="compact">
+            <Link href="/events">Open audit events</Link>
+          </Button>
+        }
+        footerHint="Events are kept for the audit retention period above."
+        title="Audit events"
+      />
     </form>
   );
 }

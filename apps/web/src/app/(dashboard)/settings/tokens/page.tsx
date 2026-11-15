@@ -86,6 +86,7 @@ export default function TokensPage() {
             description="Authometry could not load API tokens. Check your connection, then retry."
             headingLevel="h3"
             onRetry={() => void query.refetch()}
+            retrying={query.isRefetching}
             title="Unable to load API tokens"
           />
         ) : query.data?.data.length ? (
@@ -178,7 +179,8 @@ export default function TokensPage() {
         }
         onOpenChange={(next) => (next ? setOpen(true) : close())}
         open={open}
-        preventClose={create.isPending}
+        // The token is shown once: only the explicit Done button dismisses it.
+        preventClose={create.isPending || Boolean(rawToken)}
         title={rawToken ? "Your new API token" : "Create API token"}
       >
         {rawToken ? (
@@ -250,6 +252,11 @@ export default function TokensPage() {
                   />
                 ))}
               </div>
+              {!scopes.length && (
+                <p className="mt-2 text-xs text-[var(--danger)]" role="alert">
+                  Select at least one scope.
+                </p>
+              )}
             </fieldset>
           </form>
         )}

@@ -17,7 +17,7 @@ import {
   SectionHeader,
 } from "@/components/layout/page";
 import { TraceTimeline } from "@/components/traces/trace-timeline";
-import { apiFetch } from "@/lib/api";
+import { ApiClientError, apiFetch } from "@/lib/api";
 import { duration } from "@/lib/format";
 import { humanize, traceLabel, traceTone } from "@/lib/status";
 import { toast } from "sonner";
@@ -61,18 +61,29 @@ export default function TraceDetailPage() {
         <PageSkeleton metrics={false} rows={8} />
       </PageContainer>
     );
-  if (trace.isError || !trace.data)
+  if (trace.isError || !trace.data) {
+    const missing = trace.error instanceof ApiClientError && trace.error.status === 404;
     return (
       <PageContainer size="trace">
-        <Breadcrumbs items={[{ label: "Traces", href: "/traces" }, { label: traceId }]} />
+        <Breadcrumbs
+          items={[
+            { label: "Traces", href: "/traces" },
+            { label: missing ? "Not found" : "Unavailable" },
+          ]}
+        />
         <ErrorState
-          title="Trace not found"
-          description="This trace may have expired, been deleted, or belong to another environment. Switch environments or return to the trace list."
+          title={missing ? "Trace not found" : "Unable to load trace"}
+          description={
+            missing
+              ? "This trace may have expired, been deleted, or belong to another environment. Switch environments or return to the trace list."
+              : "Authometry could not reach the API. Check your connection, then retry."
+          }
           onRetry={() => void trace.refetch()}
           retrying={trace.isRefetching}
         />
       </PageContainer>
     );
+  }
   const data = trace.data;
   const environmentName =
     environments.data?.data.find((environment) => environment.id === data.environment_id)?.name ??

@@ -26,7 +26,12 @@ interface Deployment {
   actor: string;
   status: string;
   applied_at: string;
-  plan: Array<{ key: string; operation: string }>;
+  plan: Array<{ key: string; operation: string }> | null;
+}
+
+/** Older deployments may have been recorded without a plan. */
+function planOf(deployment: Deployment) {
+  return Array.isArray(deployment.plan) ? deployment.plan : [];
 }
 export default function DeploymentsPage() {
   const [parameters, update] = useQueryParams();
@@ -73,6 +78,17 @@ export default function DeploymentsPage() {
         title="Deployments"
       />
       <Note
+        action={
+          status.isError ? (
+            <Button
+              loading={status.isRefetching}
+              onClick={() => void status.refetch()}
+              size="compact"
+            >
+              Retry
+            </Button>
+          ) : undefined
+        }
         className="mb-8"
         icon={summary.icon}
         role="status"
@@ -81,7 +97,7 @@ export default function DeploymentsPage() {
         <p className="font-medium">{summary.title}</p>
         <p className="mt-0.5 text-[var(--text-secondary)]">
           {status.isError
-            ? "Check your connection, then reload this page."
+            ? "Check your connection, then retry."
             : `${status.data?.environment ?? "—"} · ${status.data?.resources.length ?? 0} managed resources`}
         </p>
         {state === "drifted" && drifted.length > 0 && (
@@ -92,6 +108,9 @@ export default function DeploymentsPage() {
                 <span className="text-[var(--text-tertiary)]">{resource.status}</span>
               </li>
             ))}
+            {drifted.length > 6 && (
+              <li className="text-[var(--text-secondary)]">and {drifted.length - 6} more</li>
+            )}
           </ul>
         )}
       </Note>
@@ -106,6 +125,7 @@ export default function DeploymentsPage() {
           description="Authometry could not load deployment history. Check your connection, then retry."
           headingLevel="h2"
           onRetry={() => void deployments.refetch()}
+          retrying={deployments.isRefetching}
           title="Unable to load deployments"
         />
       ) : deployments.data?.data.length ? (
@@ -124,7 +144,8 @@ export default function DeploymentsPage() {
                     <p className="technical-value flex items-center gap-1.5 text-[var(--text-tertiary)]">
                       <GitCommitHorizontal aria-hidden="true" className="size-3.5" />
                       {deployment.revision?.slice(0, 12) ?? deployment.id.slice(0, 12)} ·{" "}
-                      {deployment.plan.length} {deployment.plan.length === 1 ? "change" : "changes"}
+                      {planOf(deployment).length}{" "}
+                      {planOf(deployment).length === 1 ? "change" : "changes"}
                     </p>
                   </div>
                   <span className="truncate text-[13px] text-[var(--text-secondary)]">
@@ -142,10 +163,10 @@ export default function DeploymentsPage() {
                 </div>
               }
             >
-              {deployment.plan.length ? (
+              {planOf(deployment).length ? (
                 <ul className="space-y-0.5">
-                  {deployment.plan.map((entry) => (
-                    <li className="technical-value" key={entry.key}>
+                  {planOf(deployment).map((entry, index) => (
+                    <li className="technical-value" key={`${entry.key}-${index}`}>
                       <span
                         className={
                           entry.operation === "create"

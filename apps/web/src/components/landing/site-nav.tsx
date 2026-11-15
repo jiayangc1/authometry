@@ -101,7 +101,7 @@ export function SiteNav() {
             </li>
           ))}
           <li>
-            <a href={GITHUB_URL} rel="noreferrer" target="_blank">
+            <a href={GITHUB_URL} onClick={() => setOpen(false)} rel="noreferrer" target="_blank">
               GitHub <ArrowUpRight aria-hidden="true" />
               <span className={base.srOnly}>(opens in a new tab)</span>
             </a>
@@ -112,7 +112,11 @@ export function SiteNav() {
             </Link>
           </li>
           <li className={styles.sheetCta}>
-            <Link className={cx(base.button, base.primary)} href="/docs/getting-started">
+            <Link
+              className={cx(base.button, base.primary)}
+              href="/docs/getting-started"
+              onClick={() => setOpen(false)}
+            >
               Get started
             </Link>
           </li>
