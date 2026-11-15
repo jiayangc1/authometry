@@ -1,5 +1,5 @@
 import { compare, hash } from "bcryptjs";
-import { Router } from "express";
+import { type Request, Router } from "express";
 import { z } from "zod";
 import {
   applicationLaunchUriSchema,
@@ -37,6 +37,16 @@ const groupsSchema = z
     for (const group of groups) unique.set(group.toLocaleLowerCase(), group);
     return [...unique.values()];
   });
+/** Reads `limit` and `offset` from the query string, clamped to a safe page size. */
+function pagination(request: Request, defaultLimit = 50, maximumLimit = 200) {
+  const limit = Math.min(
+    Math.max(Math.trunc(Number(request.query.limit ?? defaultLimit)) || defaultLimit, 1),
+    maximumLimit,
+  );
+  const offset = Math.max(Math.trunc(Number(request.query.offset ?? 0)) || 0, 0);
+  return { limit, offset };
+}
+
 dashboardRouter.use(requireEnvironment);
 dashboardRouter.use(auditMutation);
 dashboardRouter.use("/applications", (request, _response, next) => {
@@ -111,6 +121,7 @@ dashboardRouter.get(
         failedRequests: Number(metrics?.failed ?? 0),
       },
       chart: chartRows.map((row) => ({
+        bucket: new Date(row.bucket).toISOString(),
         time: new Date(row.bucket).toLocaleTimeString("en", {
           hour: "2-digit",
           minute: "2-digit",
@@ -297,6 +308,8 @@ dashboardRouter.patch(
         portal_enabled = COALESCE($11, portal_enabled),
         launch_uri = CASE WHEN $12::boolean THEN $13 ELSE launch_uri END,
         logo_uri = CASE WHEN $14::boolean THEN $15 ELSE logo_uri END,
+        access_token_lifetime_seconds = COALESCE($17, access_token_lifetime_seconds),
+        refresh_token_lifetime_seconds = COALESCE($18, refresh_token_lifetime_seconds),
         version = version + 1, updated_at = now()
        WHERE id = $1 AND environment_id = $2 AND version = $16 RETURNING *`,
       [
@@ -316,6 +329,8 @@ dashboardRouter.patch(
         Object.hasOwn(input, "logoUri"),
         input.logoUri ?? null,
         input.version,
+        input.accessTokenLifetimeSeconds ?? null,
+        input.refreshTokenLifetimeSeconds ?? null,
       ],
     );
     if (!updated)
@@ -469,19 +484,44 @@ dashboardRouter.get(
 dashboardRouter.get(
   "/users",
   asyncRoute(async (request, response) => {
-    const search = String(request.query.q ?? "");
-    const users = await query(
-      `SELECT u.id, u.email, u.name, u.email_verified_at, u.status, u.groups, u.mfa_enabled,
-              u.created_at, u.last_authenticated_at,
-              COALESCE(array_agg(DISTINCT s.provider) FILTER (WHERE s.provider IS NOT NULL), '{}') AS social_connections,
-              (SELECT count(*)::integer FROM user_sessions us WHERE us.user_id = u.id AND us.status = 'active') AS active_sessions
-       FROM identity_users u LEFT JOIN social_identities s ON s.user_id = u.id
-       WHERE u.workspace_id = $1 AND ($2 = '' OR u.email ILIKE '%' || $2 || '%' OR u.name ILIKE '%' || $2 || '%'
+    const search = String(request.query.q ?? "").trim();
+    const status = String(request.query.status ?? "");
+    const { limit, offset } = pagination(request);
+    const filter = `u.workspace_id = $1
+         AND ($2 = '' OR u.email ILIKE '%' || $2 || '%' OR u.name ILIKE '%' || $2 || '%'
               OR u.id::text ILIKE '%' || $2 || '%')
-       GROUP BY u.id ORDER BY u.last_authenticated_at DESC NULLS LAST`,
-      [request.environment!.workspaceId, search],
-    );
-    response.json({ data: users, meta: { total: users.length } });
+         AND ($3 = '' OR u.status = $3)`;
+    const parameters = [request.environment!.workspaceId, search, status];
+    const [users, [count]] = await Promise.all([
+      query(
+        `SELECT u.id, u.email, u.name, u.email_verified_at, u.status, u.groups, u.mfa_enabled,
+                u.created_at, u.last_authenticated_at,
+                COALESCE((SELECT array_agg(DISTINCT s.provider) FROM social_identities s
+                          WHERE s.user_id = u.id), '{}') AS social_connections,
+                (SELECT count(*)::integer FROM user_sessions us
+                 WHERE us.user_id = u.id AND us.status = 'active') AS active_sessions
+         FROM identity_users u
+         WHERE ${filter}
+         ORDER BY u.last_authenticated_at DESC NULLS LAST, u.created_at DESC, u.id
+         LIMIT $4 OFFSET $5`,
+        [...parameters, limit, offset],
+      ),
+      query<{ total: number; workspace_total: number }>(
+        `SELECT count(*) FILTER (WHERE ${filter})::integer AS total,
+                count(*)::integer AS workspace_total
+         FROM identity_users u WHERE u.workspace_id = $1`,
+        parameters,
+      ),
+    ]);
+    response.json({
+      data: users,
+      meta: {
+        total: count?.total ?? 0,
+        workspaceTotal: count?.workspace_total ?? 0,
+        limit,
+        offset,
+      },
+    });
   }),
 );
 
@@ -560,8 +600,11 @@ dashboardRouter.get(
     if (!user) throw new ApiError(404, "user_not_found", "The user was not found.");
     const [sessions, socialConnections, assignments, availableApplications] = await Promise.all([
       query(
-        `SELECT s.*, a.name AS application_name FROM user_sessions s
-         LEFT JOIN oauth_applications a ON a.id = s.application_id WHERE s.user_id = $1 ORDER BY s.last_active_at DESC`,
+        `SELECT s.id, s.application_id, s.status, s.ip_address, s.user_agent, s.created_at,
+                s.last_active_at, s.expires_at, s.revoked_at, a.name AS application_name
+         FROM user_sessions s
+         LEFT JOIN oauth_applications a ON a.id = s.application_id
+         WHERE s.user_id = $1 ORDER BY s.last_active_at DESC LIMIT 100`,
         [request.params.userId],
       ),
       query(
@@ -997,19 +1040,61 @@ dashboardRouter.patch(
     const input = z
       .object({
         name: z.string().trim().min(1).max(100).optional(),
+        email: z.string().trim().toLowerCase().email().max(254).optional(),
         status: z.enum(["active", "disabled"]).optional(),
       })
       .parse(request.body);
     const environment = request.environment!;
     const user = await transaction(async (client) => {
-      const result = await client.query<{ id: string; name: string; status: string }>(
-        `UPDATE identity_users
-         SET name = COALESCE($3, name), status = COALESCE($4, status), updated_at = now()
-         WHERE id = $1 AND workspace_id = $2 RETURNING id, name, status`,
-        [request.params.userId, environment.workspaceId, input.name ?? null, input.status ?? null],
+      const currentResult = await client.query<IdentityUserLifecycleRow>(
+        `SELECT id, email, name, groups, status, email_verified_at
+         FROM identity_users WHERE id = $1 AND workspace_id = $2 FOR UPDATE`,
+        [request.params.userId, environment.workspaceId],
       );
-      const updated = result.rows[0];
-      if (!updated) throw new ApiError(404, "user_not_found", "The user was not found.");
+      const current = currentResult.rows[0];
+      if (!current) throw new ApiError(404, "user_not_found", "The user was not found.");
+      const emailChanged = input.email !== undefined && input.email !== current.email;
+      if (emailChanged) {
+        const taken = await client.query(
+          "SELECT 1 FROM identity_users WHERE workspace_id = $1 AND email = $2 AND id <> $3",
+          [environment.workspaceId, input.email, current.id],
+        );
+        if (taken.rowCount) {
+          throw new ApiError(
+            409,
+            "email_in_use",
+            "Another user in this workspace already uses that email address.",
+          );
+        }
+      }
+      // An administrator vouches for the new address, as they do when creating a user.
+      const result = await client.query<IdentityUserLifecycleRow>(
+        `UPDATE identity_users
+         SET name = COALESCE($2, name), status = COALESCE($3, status),
+             email = CASE WHEN $4::boolean THEN $5 ELSE email END,
+             email_verified_at = CASE WHEN $4::boolean THEN now() ELSE email_verified_at END,
+             updated_at = now()
+         WHERE id = $1 RETURNING id, email, name, groups, status, email_verified_at`,
+        [current.id, input.name ?? null, input.status ?? null, emailChanged, input.email ?? null],
+      );
+      const updated = result.rows[0]!;
+      if (emailChanged) {
+        await client.query(
+          `INSERT INTO audit_events
+            (workspace_id, environment_id, category, severity, event_type, summary, actor_type,
+             actor_id, actor_name, resource_type, resource_id, changes)
+           VALUES ($1,$2,'user','warning','user.email_changed',$3,'admin',$4,$5,'user',$6,$7)`,
+          [
+            environment.workspaceId,
+            environment.id,
+            `${current.email} changed to ${updated.email}`,
+            request.admin!.userId,
+            request.admin!.email,
+            updated.id,
+            { before: { email: current.email }, after: { email: updated.email } },
+          ],
+        );
+      }
       if (input.status === "disabled") {
         // A disabled person must lose access now, not when their tokens happen to expire.
         const sessions = await client.query<{ refresh_family_id: string | null }>(
@@ -1034,7 +1119,7 @@ dashboardRouter.patch(
       }
       return updated;
     });
-    response.json(user);
+    response.json({ id: user.id, name: user.name, email: user.email, status: user.status });
   }),
 );
 
@@ -1080,14 +1165,42 @@ dashboardRouter.delete(
 dashboardRouter.get(
   "/sessions",
   asyncRoute(async (request, response) => {
-    const sessions = await query(
-      `SELECT s.*, u.email, u.name AS user_name, a.name AS application_name
-       FROM user_sessions s JOIN identity_users u ON u.id = s.user_id
-       LEFT JOIN oauth_applications a ON a.id = s.application_id
-       WHERE s.environment_id = $1 ORDER BY s.last_active_at DESC`,
-      [request.environment!.id],
-    );
-    response.json({ data: sessions, meta: { total: sessions.length } });
+    const search = String(request.query.q ?? "").trim();
+    const status = String(request.query.status ?? "");
+    const { limit, offset } = pagination(request);
+    const source = `FROM user_sessions s JOIN identity_users u ON u.id = s.user_id
+       LEFT JOIN oauth_applications a ON a.id = s.application_id`;
+    const filter = `s.environment_id = $1
+         AND ($2 = '' OR u.name ILIKE '%' || $2 || '%' OR u.email ILIKE '%' || $2 || '%'
+              OR a.name ILIKE '%' || $2 || '%' OR host(s.ip_address) ILIKE '%' || $2 || '%')
+         AND ($3 = '' OR s.status = $3)`;
+    const parameters = [request.environment!.id, search, status];
+    const [sessions, [count]] = await Promise.all([
+      // The session token hash and refresh family never leave the server.
+      query(
+        `SELECT s.id, s.user_id, s.application_id, s.status, s.scopes, s.ip_address, s.user_agent,
+                s.created_at, s.last_active_at, s.expires_at, s.revoked_at,
+                u.email, u.name AS user_name, a.name AS application_name
+         ${source} WHERE ${filter}
+         ORDER BY s.last_active_at DESC, s.id LIMIT $4 OFFSET $5`,
+        [...parameters, limit, offset],
+      ),
+      query<{ total: number; environment_total: number }>(
+        `SELECT count(*) FILTER (WHERE ${filter})::integer AS total,
+                count(*)::integer AS environment_total
+         ${source} WHERE s.environment_id = $1`,
+        parameters,
+      ),
+    ]);
+    response.json({
+      data: sessions,
+      meta: {
+        total: count?.total ?? 0,
+        environmentTotal: count?.environment_total ?? 0,
+        limit,
+        offset,
+      },
+    });
   }),
 );
 
