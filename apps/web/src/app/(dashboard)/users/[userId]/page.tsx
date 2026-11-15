@@ -46,6 +46,7 @@ import {
   menuSeparatorClass,
 } from "@/components/ui/menu";
 import { ApiClientError, apiFetch } from "@/lib/api";
+import { initials } from "@/lib/format";
 import { humanize } from "@/lib/status";
 
 interface UserDetail {
@@ -88,12 +89,6 @@ interface UserDetail {
     inherited_from_groups: string[];
     provisioning_enabled: boolean;
   }>;
-}
-
-function getInitials(name: string, email: string) {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length > 1) return `${parts[0]?.[0] ?? ""}${parts.at(-1)?.[0] ?? ""}`.toUpperCase();
-  return (parts[0]?.slice(0, 2) || email.slice(0, 2)).toUpperCase();
 }
 
 function formatProvider(provider: string) {
@@ -167,7 +162,7 @@ export default function UserDetailPage() {
     onError: (error) => toast.error(error.message),
   });
   const updateUser = useMutation({
-    mutationFn: (input: { name?: string; status?: "active" | "disabled" }) =>
+    mutationFn: (input: { name?: string; email?: string; status?: "active" | "disabled" }) =>
       apiFetch(`/api/v1/users/${userId}`, { method: "PATCH", body: JSON.stringify(input) }),
     onSuccess: async (_result, input) => {
       await Promise.all([
@@ -180,7 +175,9 @@ export default function UserDetailPage() {
           ? "User disabled. Their sessions were signed out."
           : input.status === "active"
             ? "User enabled."
-            : "Name updated.",
+            : input.email
+              ? "Profile updated. They now sign in with the new email."
+              : "Name updated.",
       );
     },
     onError: (error) => toast.error(error.message),
@@ -286,7 +283,7 @@ export default function UserDetailPage() {
       <header className="mb-6 flex flex-col gap-4 border-b border-[var(--border)] pb-6 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-center gap-4">
           <div className="animate-pop flex size-14 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[var(--geist-gray-200)] to-[var(--geist-gray-100)] text-lg font-semibold tracking-[-0.03em] text-[var(--text-secondary)] ring-1 ring-[var(--border)]">
-            {getInitials(user.name, user.email)}
+            {initials(user.name, user.email)}
           </div>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
@@ -322,7 +319,7 @@ export default function UserDetailPage() {
                   <Copy aria-hidden="true" /> Copy user ID
                 </DropdownMenu.Item>
                 <DropdownMenu.Item className={menuItemClass} onSelect={() => setRenaming(true)}>
-                  <Pencil aria-hidden="true" /> Edit name
+                  <Pencil aria-hidden="true" /> Edit name or email
                 </DropdownMenu.Item>
                 <DropdownMenu.Item asChild className={menuItemClass}>
                   <Link href={`/traces?q=${encodeURIComponent(user.email)}`}>
@@ -622,21 +619,31 @@ export default function UserDetailPage() {
               type="submit"
               variant="primary"
             >
-              Save name
+              Save changes
             </Button>
           </>
         }
         onOpenChange={setRenaming}
         open={renaming}
         preventClose={updateUser.isPending}
-        title="Edit name"
+        description="The email is this person’s sign-in identity. Changing it takes effect immediately and marks the new address as verified."
+        title="Edit name or email"
       >
         <form
+          className="space-y-4"
           id="rename-user-form"
           onSubmit={(event) => {
             event.preventDefault();
-            const name = String(new FormData(event.currentTarget).get("name") ?? "").trim();
-            if (name && name !== user.name) updateUser.mutate({ name });
+            const data = new FormData(event.currentTarget);
+            const name = String(data.get("name") ?? "").trim();
+            const email = String(data.get("email") ?? "")
+              .trim()
+              .toLowerCase();
+            const changes = {
+              ...(name && name !== user.name ? { name } : {}),
+              ...(email && email !== user.email ? { email } : {}),
+            };
+            if (Object.keys(changes).length) updateUser.mutate(changes);
             else setRenaming(false);
           }}
         >
@@ -648,6 +655,24 @@ export default function UserDetailPage() {
               maxLength={100}
               name="name"
               required
+            />
+          </Field>
+          <Field
+            description={
+              user.social_connections.length
+                ? "Connected social accounts stay linked and keep working."
+                : "Tell them before you change it — the old address stops working for sign-in."
+            }
+            label="Email"
+          >
+            <Input
+              autoComplete="off"
+              defaultValue={user.email}
+              maxLength={254}
+              name="email"
+              required
+              spellCheck={false}
+              type="email"
             />
           </Field>
         </form>
