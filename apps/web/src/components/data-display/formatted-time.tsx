@@ -10,7 +10,11 @@ export function RelativeTime({ value }: { value: string | Date }) {
   if (Number.isNaN(date.getTime())) return <span>—</span>;
   const exact = fullDateTime(date, false);
   return (
-    <time dateTime={date.toISOString()} suppressHydrationWarning title={hydrated ? exact : undefined}>
+    <time
+      dateTime={date.toISOString()}
+      suppressHydrationWarning
+      title={hydrated ? exact : undefined}
+    >
       {hydrated ? relativeTime(date) : exact}
     </time>
   );

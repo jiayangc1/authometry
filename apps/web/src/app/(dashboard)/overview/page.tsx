@@ -150,8 +150,7 @@ export default function OverviewPage() {
     !(overview.data!.metrics.authorizationRequests > 0 || overview.data!.recentTraces.length > 0);
   const users = useQuery({
     queryKey: ["users", "count"],
-    queryFn: () =>
-      apiFetch<{ data: unknown[]; meta?: { total: number } }>("/api/v1/users?limit=1"),
+    queryFn: () => apiFetch<{ data: unknown[]; meta?: { total: number } }>("/api/v1/users?limit=1"),
     enabled: onboarding,
   });
   // A traced sign-in already proves a user exists, so only ask while onboarding.

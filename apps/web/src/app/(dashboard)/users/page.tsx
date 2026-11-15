@@ -88,11 +88,13 @@ export default function UsersPage() {
           wrapperClassName="sm:w-40"
         >
           <option value="">All statuses</option>
-          {(status && !statuses.includes(status) ? [...statuses, status] : statuses).map((value) => (
-            <option key={value} value={value}>
-              {humanize(value)}
-            </option>
-          ))}
+          {(status && !statuses.includes(status) ? [...statuses, status] : statuses).map(
+            (value) => (
+              <option key={value} value={value}>
+                {humanize(value)}
+              </option>
+            ),
+          )}
         </Select>
         {filtered && (
           <Button className="sm:ml-auto" onClick={clearFilters} size="compact" variant="ghost">
