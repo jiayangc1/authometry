@@ -28,26 +28,31 @@ interface UserRow {
   social_connections: string[];
 }
 const pageSize = 50;
-const knownStatuses = ["active", "disabled"];
+const statuses = ["active", "disabled"];
 const columns = "minmax(220px,1.6fr) 110px 130px 110px 100px 120px";
 
 export default function UsersPage() {
   const search = useDebouncedSearchParam("q");
   const status = search.parameters.get("status") ?? "";
+  // "Show more" grows the page the server returns; a new search starts from the first page.
+  const filterKey = `${search.query}\u0000${status}`;
+  const [page, setPage] = useState({ filterKey, limit: pageSize });
+  const limit = page.filterKey === filterKey ? page.limit : pageSize;
   const users = useQuery({
-    queryKey: ["users", search.query],
+    queryKey: ["users", search.query, status, limit],
     queryFn: () =>
-      apiFetch<{ data: UserRow[] }>(`/api/v1/users?q=${encodeURIComponent(search.query)}`),
+      apiFetch<{ data: UserRow[]; meta: { total: number; workspaceTotal: number } }>(
+        `/api/v1/users?${new URLSearchParams({
+          q: search.query,
+          status,
+          limit: String(limit),
+        }).toString()}`,
+      ),
     placeholderData: keepPreviousData,
   });
-  const all = users.data?.data ?? [];
-  const filteredUsers = all.filter((user) => !status || user.status === status);
-  // Known statuses stay selectable even when the current results contain none of them.
-  const statuses = [
-    ...new Set([...knownStatuses, ...(status ? [status] : []), ...all.map((user) => user.status)]),
-  ];
-  const [shown, setShown] = useState(pageSize);
-  const visibleUsers = filteredUsers.slice(0, shown);
+  const visibleUsers = users.data?.data ?? [];
+  const total = users.data?.meta.total ?? visibleUsers.length;
+  const workspaceTotal = users.data?.meta.workspaceTotal ?? total;
   const filtered = Boolean(search.query || status);
   function clearFilters() {
     search.clear();
@@ -83,7 +88,7 @@ export default function UsersPage() {
           wrapperClassName="sm:w-40"
         >
           <option value="">All statuses</option>
-          {statuses.map((value) => (
+          {(status && !statuses.includes(status) ? [...statuses, status] : statuses).map((value) => (
             <option key={value} value={value}>
               {humanize(value)}
             </option>
@@ -105,7 +110,7 @@ export default function UsersPage() {
           retrying={users.isRefetching}
           title="Unable to load users"
         />
-      ) : filteredUsers.length ? (
+      ) : visibleUsers.length ? (
         <Table
           className={cn("transition-opacity", users.isPlaceholderData && "opacity-60")}
           columns={columns}
@@ -175,15 +180,18 @@ export default function UsersPage() {
             ))}
           </div>
           <TableFooter>
-            <span>
-              {filteredUsers.length} {filteredUsers.length === 1 ? "user" : "users"}
-              {filtered && all.length !== filteredUsers.length ? ` of ${all.length}` : ""}
-              {visibleUsers.length < filteredUsers.length
-                ? ` · showing ${visibleUsers.length}`
-                : ""}
+            <span aria-live="polite">
+              {total} {total === 1 ? "user" : "users"}
+              {filtered && workspaceTotal !== total ? ` of ${workspaceTotal}` : ""}
+              {visibleUsers.length < total ? ` · showing ${visibleUsers.length}` : ""}
             </span>
-            {visibleUsers.length < filteredUsers.length && (
-              <Button onClick={() => setShown(shown + pageSize)} size="compact" variant="ghost">
+            {visibleUsers.length < total && (
+              <Button
+                loading={users.isPlaceholderData}
+                onClick={() => setPage({ filterKey, limit: limit + pageSize })}
+                size="compact"
+                variant="ghost"
+              >
                 Show more
               </Button>
             )}

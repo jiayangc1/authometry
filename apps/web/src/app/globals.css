@@ -345,7 +345,8 @@ textarea {
       transform var(--motion-normal) var(--ease-spring);
   }
   &:hover .row-arrow,
-  &:focus-visible .row-arrow {
+  &:focus-visible .row-arrow,
+  &:focus-within .row-arrow {
     opacity: 1;
     transform: translateX(0);
   }

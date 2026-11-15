@@ -19,7 +19,7 @@ import { ErrorState, PageSkeleton } from "@/components/data-display/states";
 import { PageContainer, PageHeader, SectionHeader } from "@/components/layout/page";
 import { Card } from "@/components/ui/card";
 import { apiFetch } from "@/lib/api";
-import { compactNumber, duration, hourLabel, percentage } from "@/lib/format";
+import { bucketLabel, compactNumber, duration, hourLabel, percentage } from "@/lib/format";
 import { humanize, traceLabel, traceTone } from "@/lib/status";
 
 interface OverviewResponse {
@@ -29,7 +29,13 @@ interface OverviewResponse {
     activeSessions: number;
     failedRequests: number;
   };
-  chart?: Array<{ time: string; successful: number; denied: number; failed: number }>;
+  chart?: Array<{
+    bucket?: string;
+    time: string;
+    successful: number;
+    denied: number;
+    failed: number;
+  }>;
   recentTraces: Array<{
     id: string;
     request_id: string;
@@ -143,12 +149,13 @@ export default function OverviewPage() {
     Boolean(overview.data) &&
     !(overview.data!.metrics.authorizationRequests > 0 || overview.data!.recentTraces.length > 0);
   const users = useQuery({
-    queryKey: ["users", ""],
-    queryFn: () => apiFetch<{ data: unknown[] }>("/api/v1/users?q="),
+    queryKey: ["users", "count"],
+    queryFn: () =>
+      apiFetch<{ data: unknown[]; meta?: { total: number } }>("/api/v1/users?limit=1"),
     enabled: onboarding,
   });
   // A traced sign-in already proves a user exists, so only ask while onboarding.
-  const hasUsers = !onboarding || (users.data?.data.length ?? 0) > 0;
+  const hasUsers = !onboarding || (users.data?.meta?.total ?? users.data?.data.length ?? 0) > 0;
   if (overview.isLoading)
     return (
       <PageContainer>
@@ -277,7 +284,11 @@ export default function OverviewPage() {
         <Card className="px-2 pt-4 pb-2">
           <RequestChart
             data={
-              data.chart ??
+              // Buckets arrive as instants so the axis shows the viewer's clock, not the server's.
+              data.chart?.map((point) => ({
+                ...point,
+                time: point.bucket ? bucketLabel(point.bucket) : point.time,
+              })) ??
               Array.from({ length: 12 }, (_, index) => ({
                 time: hourLabel(index * 2),
                 successful: 0,

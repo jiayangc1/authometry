@@ -1,4 +1,6 @@
-const dateTimeFormatter = new Intl.DateTimeFormat("en", {
+// Dates follow the viewer's own locale and time zone. They are only ever rendered in the
+// browser from fetched data, so the server's locale never reaches the page.
+const dateTimeFormatter = new Intl.DateTimeFormat(undefined, {
   year: "numeric",
   month: "long",
   day: "numeric",
@@ -7,7 +9,7 @@ const dateTimeFormatter = new Intl.DateTimeFormat("en", {
   second: "2-digit",
   fractionalSecondDigits: 3,
 });
-const dateTimeSecondsFormatter = new Intl.DateTimeFormat("en", {
+const dateTimeSecondsFormatter = new Intl.DateTimeFormat(undefined, {
   year: "numeric",
   month: "long",
   day: "numeric",
@@ -16,6 +18,7 @@ const dateTimeSecondsFormatter = new Intl.DateTimeFormat("en", {
   second: "2-digit",
   timeZoneName: "short",
 });
+const hourFormatter = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
 /** Up to two initials for an avatar, falling back when the name is blank. */
 export function initials(name?: string | null, fallback = "?"): string {
@@ -24,7 +27,7 @@ export function initials(name?: string | null, fallback = "?"): string {
   return (parts[0]?.slice(0, 2) || fallback.trim().slice(0, 2) || "?").toUpperCase();
 }
 
-const relativeTimeFormatter = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+const relativeTimeFormatter = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
 
 function rounded(value: number, maximumFractionDigits: number): string {
   return new Intl.NumberFormat("en", {
@@ -79,6 +82,12 @@ export function percentage(value: number, maximumFractionDigits = 1): string {
     maximumFractionDigits,
     minimumFractionDigits: maximumFractionDigits,
   }).format(value / 100);
+}
+
+/** Local clock time for a chart bucket, e.g. "3:00 PM" or "15:00" depending on the viewer. */
+export function bucketLabel(value: string | Date): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : hourFormatter.format(date);
 }
 
 export function hourLabel(hour: number): string {

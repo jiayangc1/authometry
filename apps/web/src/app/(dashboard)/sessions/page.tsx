@@ -1,11 +1,11 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Monitor, SearchX, Smartphone } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
-import { Button, EmptyState, StatusBadge } from "@authometry/ui";
+import { Button, EmptyState, StatusBadge, cn } from "@authometry/ui";
 import { RelativeTime } from "@/components/data-display/formatted-time";
 import { FilterBar, SearchInput } from "@/components/data-display/search-input";
 import { ErrorState, ListSkeleton } from "@/components/data-display/states";
@@ -36,12 +36,22 @@ export default function SessionsPage() {
   const client = useQueryClient();
   const [selectedSession, setSelectedSession] = useState<SessionRow>();
   const search = useDebouncedSearchParam("q");
-  const filter = search.value;
   const activeOnly = search.parameters.get("status") !== "all";
-  const [shown, setShown] = useState(pageSize);
+  // "Show more" grows the page the server returns; a new filter starts from the first page.
+  const filterKey = `${search.query}\u0000${activeOnly}`;
+  const [page, setPage] = useState({ filterKey, limit: pageSize });
+  const limit = page.filterKey === filterKey ? page.limit : pageSize;
   const query = useQuery({
-    queryKey: ["sessions"],
-    queryFn: () => apiFetch<{ data: SessionRow[] }>("/api/v1/sessions"),
+    queryKey: ["sessions", search.query, activeOnly, limit],
+    queryFn: () =>
+      apiFetch<{ data: SessionRow[]; meta: { total: number; environmentTotal: number } }>(
+        `/api/v1/sessions?${new URLSearchParams({
+          q: search.query,
+          status: activeOnly ? "active" : "",
+          limit: String(limit),
+        }).toString()}`,
+      ),
+    placeholderData: keepPreviousData,
   });
   async function revoke(session: SessionRow) {
     try {
@@ -53,17 +63,10 @@ export default function SessionsPage() {
       throw error;
     }
   }
-  const needle = filter.trim().toLowerCase();
-  const all = query.data?.data ?? [];
-  const rows = all.filter(
-    (session) =>
-      (!activeOnly || session.status === "active") &&
-      (!needle ||
-        [session.user_name, session.email, session.application_name, session.ip_address]
-          .filter(Boolean)
-          .some((value) => value!.toLowerCase().includes(needle))),
-  );
-  const visibleRows = rows.slice(0, shown);
+  const visibleRows = query.data?.data ?? [];
+  const total = query.data?.meta.total ?? visibleRows.length;
+  const environmentTotal = query.data?.meta.environmentTotal ?? total;
+  const filtered = Boolean(search.query) || activeOnly;
   return (
     <PageContainer>
       <PageHeader
@@ -76,7 +79,7 @@ export default function SessionsPage() {
           onChange={(event) => search.setValue(event.target.value)}
           onClear={search.clear}
           placeholder="Filter by person, app, or IP…"
-          value={filter}
+          value={search.value}
         />
         <SegmentedControl
           className="sm:ml-auto"
@@ -100,8 +103,9 @@ export default function SessionsPage() {
           retrying={query.isRefetching}
           title="Unable to load sessions"
         />
-      ) : rows.length ? (
+      ) : visibleRows.length ? (
         <Table
+          className={cn("transition-opacity", query.isPlaceholderData && "opacity-60")}
           columns="minmax(200px,1.3fr) minmax(140px,1fr) 100px 130px 120px 90px"
           label="Sessions"
         >
@@ -184,12 +188,18 @@ export default function SessionsPage() {
             })}
           </div>
           <TableFooter>
-            <span>
-              {rows.length} of {all.length} {all.length === 1 ? "session" : "sessions"}
-              {visibleRows.length < rows.length ? ` · showing ${visibleRows.length}` : ""}
+            <span aria-live="polite">
+              {total} {total === 1 ? "session" : "sessions"}
+              {filtered && environmentTotal !== total ? ` of ${environmentTotal}` : ""}
+              {visibleRows.length < total ? ` · showing ${visibleRows.length}` : ""}
             </span>
-            {visibleRows.length < rows.length && (
-              <Button onClick={() => setShown(shown + pageSize)} size="compact" variant="ghost">
+            {visibleRows.length < total && (
+              <Button
+                loading={query.isPlaceholderData}
+                onClick={() => setPage({ filterKey, limit: limit + pageSize })}
+                size="compact"
+                variant="ghost"
+              >
                 Show more
               </Button>
             )}
@@ -198,24 +208,32 @@ export default function SessionsPage() {
       ) : (
         <EmptyState
           description={
-            all.length
-              ? "No sessions match this filter."
+            environmentTotal
+              ? activeOnly && !search.query
+                ? "Nobody is signed in right now. Show all sessions to see expired and revoked ones."
+                : "No sessions match this filter."
               : "Sessions appear here when people sign in to your applications."
           }
-          icon={all.length ? SearchX : Monitor}
+          icon={environmentTotal ? SearchX : Monitor}
           primaryAction={
-            all.length ? (
+            environmentTotal ? (
               <Button
                 onClick={() => {
                   search.clear();
                   search.update({ q: undefined, status: "all" });
                 }}
               >
-                Clear filters
+                {search.query ? "Clear filters" : "Show all sessions"}
               </Button>
             ) : undefined
           }
-          title={all.length ? "No matching sessions" : "No sessions"}
+          title={
+            environmentTotal
+              ? activeOnly && !search.query
+                ? "No active sessions"
+                : "No matching sessions"
+              : "No sessions"
+          }
         />
       )}
       <ConfirmDialog
