@@ -101,43 +101,44 @@ accepted only before an owner exists and before the configured token expiry.
 
 All paths below are relative to `/api/v1` and require authentication, CSRF for cookie mutations, and a resolved environment.
 
-| Method | Path                                                            | Purpose                                                                |
-| ------ | --------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| GET    | `/overview`                                                     | Counts, recent activity, and request metrics.                          |
-| GET    | `/applications`                                                 | List applications in the selected environment.                         |
-| POST   | `/applications`                                                 | Create an application and return its Cloud credentials once.           |
-| POST   | `/applications/slug`                                            | Produce a normalized slug preview from a name.                         |
-| GET    | `/applications/:applicationId`                                  | Read application configuration and credentials.                        |
-| PATCH  | `/applications/:applicationId`                                  | Update dashboard-owned application fields using optimistic versioning. |
-| POST   | `/applications/:applicationId/credentials`                      | Create a client credential and return the raw secret once.             |
-| POST   | `/applications/:applicationId/credentials/:credentialId/revoke` | Revoke a client credential.                                            |
-| GET    | `/agents`                                                       | List registered agent identities and active-grant counts.              |
-| POST   | `/agents`                                                       | Register an agent, OAuth client, public JWK, and authority ceilings.   |
-| GET    | `/agents/:agentId`                                              | Read an agent registration.                                            |
-| POST   | `/agents/:agentId/disable`                                      | Kill-switch an agent and recursively revoke its grant descendants.     |
-| POST   | `/agents/:agentId/enable`                                       | Re-enable a disabled agent for new requests.                           |
-| POST   | `/agents/:agentId/rotate-key`                                   | Replace an agent's public authentication JWK.                          |
-| GET    | `/agent-grants`                                                 | List task grants with subjects, actors, resources, and limits.         |
-| POST   | `/agent-grants/:grantId/revoke`                                 | Recursively revoke a grant and all delegated descendants.              |
-| POST   | `/agent-grants/:grantId/usage`                                  | Atomically consume usage across the complete grant ancestry.           |
-| GET    | `/traces`                                                       | List redacted authorization and token traces.                          |
-| GET    | `/traces/:traceId`                                              | Read trace steps, decisions, timing, and explanation.                  |
-| GET    | `/users`                                                        | List identity users.                                                   |
-| POST   | `/users`                                                        | Create a password identity user.                                       |
-| GET    | `/users/:userId`                                                | Read a user and related sessions/events.                               |
-| DELETE | `/users/:userId`                                                | Permanently delete a user and notify provisioning connections.         |
-| GET    | `/sessions`                                                     | List identity sessions.                                                |
-| POST   | `/sessions/:sessionId/revoke`                                   | Revoke a session and its refresh family.                               |
-| GET    | `/scopes`                                                       | List built-in and custom scopes.                                       |
-| POST   | `/scopes`                                                       | Create a custom scope.                                                 |
-| PATCH  | `/scopes/:scopeId`                                              | Update a dashboard-owned scope using optimistic versioning.            |
-| GET    | `/policies`                                                     | List policies and assigned applications.                               |
-| POST   | `/policies`                                                     | Create an authorization policy.                                        |
-| GET    | `/policies/:policyId`                                           | Read a policy.                                                         |
-| PATCH  | `/policies/:policyId`                                           | Update a dashboard-owned policy using optimistic versioning.           |
-| GET    | `/events`                                                       | List audit events.                                                     |
-| GET    | `/environments`                                                 | List workspace environments.                                           |
-| GET    | `/search?q=...`                                                 | Search applications, users, traces, and settings destinations.         |
+| Method | Path                                                            | Purpose                                                                                                                 |
+| ------ | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/overview`                                                     | Counts, recent activity, and request metrics.                                                                           |
+| GET    | `/applications`                                                 | List applications in the selected environment.                                                                          |
+| POST   | `/applications`                                                 | Create an application and return its Cloud credentials once.                                                            |
+| POST   | `/applications/slug`                                            | Produce a normalized slug preview from a name.                                                                          |
+| GET    | `/applications/:applicationId`                                  | Read application configuration and credentials.                                                                         |
+| PATCH  | `/applications/:applicationId`                                  | Update dashboard-owned application fields using optimistic versioning.                                                  |
+| POST   | `/applications/:applicationId/credentials`                      | Create a client credential and return the raw secret once.                                                              |
+| POST   | `/applications/:applicationId/credentials/:credentialId/revoke` | Revoke a client credential.                                                                                             |
+| GET    | `/agents`                                                       | List registered agent identities and active-grant counts.                                                               |
+| POST   | `/agents`                                                       | Register an agent, OAuth client, public JWK, and authority ceilings.                                                    |
+| GET    | `/agents/:agentId`                                              | Read an agent registration.                                                                                             |
+| POST   | `/agents/:agentId/disable`                                      | Kill-switch an agent and recursively revoke its grant descendants.                                                      |
+| POST   | `/agents/:agentId/enable`                                       | Re-enable a disabled agent for new requests.                                                                            |
+| POST   | `/agents/:agentId/rotate-key`                                   | Replace an agent's public authentication JWK.                                                                           |
+| GET    | `/agent-grants`                                                 | List task grants with subjects, actors, resources, and limits.                                                          |
+| POST   | `/agent-grants/:grantId/revoke`                                 | Recursively revoke a grant and all delegated descendants.                                                               |
+| POST   | `/agent-grants/:grantId/usage`                                  | Atomically consume usage across the complete grant ancestry.                                                            |
+| GET    | `/traces`                                                       | List redacted authorization and token traces.                                                                           |
+| GET    | `/traces/:traceId`                                              | Read trace steps, decisions, timing, and explanation.                                                                   |
+| GET    | `/users`                                                        | List identity users. Query: `q`, `status`, `limit` (default 50, max 200), `offset`; `meta.total` counts all matches.    |
+| POST   | `/users`                                                        | Create a password identity user.                                                                                        |
+| GET    | `/users/:userId`                                                | Read a user and related sessions/events.                                                                                |
+| PATCH  | `/users/:userId`                                                | Update a user's `name`, `email`, or `status`. Changing the email marks it verified; disabling revokes sessions.         |
+| DELETE | `/users/:userId`                                                | Permanently delete a user and notify provisioning connections.                                                          |
+| GET    | `/sessions`                                                     | List identity sessions. Query: `q`, `status`, `limit` (default 50, max 200), `offset`; `meta.total` counts all matches. |
+| POST   | `/sessions/:sessionId/revoke`                                   | Revoke a session and its refresh family.                                                                                |
+| GET    | `/scopes`                                                       | List built-in and custom scopes.                                                                                        |
+| POST   | `/scopes`                                                       | Create a custom scope.                                                                                                  |
+| PATCH  | `/scopes/:scopeId`                                              | Update a dashboard-owned scope using optimistic versioning.                                                             |
+| GET    | `/policies`                                                     | List policies and assigned applications.                                                                                |
+| POST   | `/policies`                                                     | Create an authorization policy.                                                                                         |
+| GET    | `/policies/:policyId`                                           | Read a policy.                                                                                                          |
+| PATCH  | `/policies/:policyId`                                           | Update a dashboard-owned policy using optimistic versioning.                                                            |
+| GET    | `/events`                                                       | List audit events.                                                                                                      |
+| GET    | `/environments`                                                 | List workspace environments.                                                                                            |
+| GET    | `/search?q=...`                                                 | Search applications, users, traces, and settings destinations.                                                          |
 
 Application, scope, and policy mutations validate resource ownership. Manifest-owned fields must be changed through configuration as code. Versioned PATCH requests that use a stale `version` return a conflict rather than overwriting another update.
 

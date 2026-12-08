@@ -148,6 +148,8 @@ export const applicationUpdateSchema = z.object({
   allowedScopes: uniqueStrings(scopeNameSchema, 100).optional(),
   portalEnabled: z.boolean().optional(),
   launchUri: applicationLaunchUriSchema.nullable().optional(),
+  accessTokenLifetimeSeconds: z.number().int().min(60).max(86_400).optional(),
+  refreshTokenLifetimeSeconds: z.number().int().min(300).max(31_536_000).optional(),
   version: z.number().int().positive(),
 });
 

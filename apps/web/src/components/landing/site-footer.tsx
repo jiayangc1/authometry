@@ -102,7 +102,7 @@ export function SiteFooter() {
         <div className={styles.bottom}>
           <div className={styles.meta}>
             <p className={styles.tagline}>Authentication, measured.</p>
-            <p>© 2026 Authometry contributors</p>
+            <p>© {new Date().getFullYear()} Authometry contributors</p>
           </div>
           <p aria-hidden="true" className={styles.wordmark}>
             Authometry

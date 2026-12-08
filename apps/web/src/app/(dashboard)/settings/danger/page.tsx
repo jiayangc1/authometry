@@ -29,9 +29,13 @@ export default function DangerPage() {
         method: "POST",
         body: JSON.stringify({ status: value }),
       }),
-    onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: ["danger-settings"] });
-      toast.success("Environment status updated.");
+    onSuccess: async (_result, value) => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["danger-settings"] }),
+        client.invalidateQueries({ queryKey: ["environments"] }),
+        client.invalidateQueries({ queryKey: ["overview"] }),
+      ]);
+      toast.success(value === "disabled" ? "Environment disabled." : "Environment enabled.");
     },
     onError: (error) => toast.error(error.message),
   });
@@ -44,7 +48,8 @@ export default function DangerPage() {
     onSuccess: () => {
       client.clear();
       toast.success("Workspace deleted.");
-      router.push("/login");
+      // The session outlives the workspace, so pick another one rather than the sign-in page.
+      router.push("/select-workspace");
     },
     onError: (error) => toast.error(error.message),
   });
@@ -56,6 +61,7 @@ export default function DangerPage() {
         description="Authometry could not load environment controls. Check your connection, then retry."
         headingLevel="h2"
         onRetry={() => void query.refetch()}
+        retrying={query.isRefetching}
         title="Unable to load the danger zone"
       />
     );

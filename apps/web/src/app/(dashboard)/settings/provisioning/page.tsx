@@ -54,7 +54,14 @@ export default function ProvisioningPage() {
       apiFetch<{ queued: number }>(`/api/v1/settings/provisioning/${id}/sync`, {
         method: "POST",
       }),
-    onSuccess: ({ queued }) => toast.success(`${queued} users queued for provisioning.`),
+    onSuccess: async ({ queued }) => {
+      await client.invalidateQueries({ queryKey: ["provisioning-connections"] });
+      toast.success(
+        queued
+          ? `${queued} ${queued === 1 ? "user" : "users"} queued for provisioning.`
+          : "There are no users to sync yet.",
+      );
+    },
     onError: (error) => toast.error(error.message),
   });
   const disconnect = useMutation({
@@ -90,6 +97,7 @@ export default function ProvisioningPage() {
             description="Authometry could not load provisioning connections. Check your connection, then retry."
             headingLevel="h3"
             onRetry={() => void query.refetch()}
+            retrying={query.isRefetching}
             title="Unable to load provisioning"
           />
         ) : query.data?.data.length ? (
@@ -113,7 +121,13 @@ export default function ProvisioningPage() {
                             ? `${connection.failed_deliveries} failed ${connection.failed_deliveries === 1 ? "delivery" : "deliveries"}`
                             : humanize(connection.status)
                         }
-                        tone={connection.failed_deliveries ? "danger" : "success"}
+                        tone={
+                          connection.failed_deliveries
+                            ? "danger"
+                            : connection.status === "enabled"
+                              ? "success"
+                              : "neutral"
+                        }
                       />
                     </div>
                     <p className="technical-value truncate text-[var(--text-tertiary)]">
@@ -204,7 +218,8 @@ export default function ProvisioningPage() {
         }
         onOpenChange={(next) => (next ? setAdding(true) : close())}
         open={adding}
-        preventClose={create.isPending}
+        // The secret is shown once: only the explicit Done button dismisses it.
+        preventClose={create.isPending || Boolean(secret)}
         title={secret ? "Signing secret" : "Add provisioning connection"}
       >
         {secret ? (
@@ -232,7 +247,7 @@ export default function ProvisioningPage() {
             }}
           >
             <Field label="Service name">
-              <Input autoFocus name="name" placeholder="CamSaver" required />
+              <Input autoFocus maxLength={100} name="name" placeholder="CamSaver" required />
             </Field>
             <Field label="Provisioning endpoint">
               <Input

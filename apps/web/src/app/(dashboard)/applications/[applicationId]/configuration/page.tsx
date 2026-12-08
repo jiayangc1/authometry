@@ -8,11 +8,31 @@ import { applicationLogoUriSchema, redirectUriSchema } from "@authometry/domain"
 import { Button, Note, StatusBadge, Switch, cn } from "@authometry/ui";
 import { useApplication } from "@/components/applications/application-context";
 import { Card, CardHeader } from "@/components/ui/card";
-import { ChoiceRow, Field, Input, Textarea } from "@/components/ui/form";
+import { ChoiceRow, Field, Input, Select, Textarea } from "@/components/ui/form";
 import { apiFetch } from "@/lib/api";
 import { useUnsavedChanges } from "@/lib/use-unsaved-changes";
 
 type ErrorField = "name" | "logoUri" | "redirectUri" | "launchUri" | "postLogoutUris";
+
+const accessLifetimes = [300, 900, 1800, 3600, 14_400, 86_400];
+const refreshLifetimes = [86_400, 604_800, 2_592_000, 7_776_000, 31_536_000];
+
+/** "15 minutes", "1 hour", "30 days" — the largest unit that divides the value evenly. */
+function lifetimeLabel(seconds: number): string {
+  const units: Array<[number, string]> = [
+    [86_400, "day"],
+    [3600, "hour"],
+    [60, "minute"],
+  ];
+  const [size, unit] = units.find(([size]) => seconds % size === 0) ?? [1, "second"];
+  const count = seconds / size;
+  return `${count} ${unit}${count === 1 ? "" : "s"}`;
+}
+
+/** Keeps a value set elsewhere (a manifest, the API) selectable instead of silently changing it. */
+function withCurrent(options: number[], current: number): number[] {
+  return options.includes(current) ? options : [...options, current].sort((a, b) => a - b);
+}
 
 function lines(value: string): string[] {
   return value
@@ -32,6 +52,8 @@ export default function ConfigurationPage() {
   const [launchUri, setLaunchUri] = useState("");
   const [requireConsent, setRequireConsent] = useState(true);
   const [postLogoutUris, setPostLogoutUris] = useState("");
+  const [accessLifetime, setAccessLifetime] = useState(900);
+  const [refreshLifetime, setRefreshLifetime] = useState(2_592_000);
   const [error, setErrorMessage] = useState<string>();
   const [errorField, setErrorField] = useState<ErrorField>();
   const [saving, setSaving] = useState(false);
@@ -49,6 +71,8 @@ export default function ConfigurationPage() {
       setLaunchUri(application.launch_uri ?? "");
       setRequireConsent(application.require_consent);
       setPostLogoutUris(application.post_logout_redirect_uris.join("\n"));
+      setAccessLifetime(application.access_token_lifetime_seconds);
+      setRefreshLifetime(application.refresh_token_lifetime_seconds);
     }
   }, [application]);
   const dirty = Boolean(
@@ -59,6 +83,8 @@ export default function ConfigurationPage() {
       portalEnabled !== application.portal_enabled ||
       launchUri !== (application.launch_uri ?? "") ||
       requireConsent !== application.require_consent ||
+      accessLifetime !== application.access_token_lifetime_seconds ||
+      refreshLifetime !== application.refresh_token_lifetime_seconds ||
       JSON.stringify(lines(postLogoutUris)) !==
         JSON.stringify(application.post_logout_redirect_uris) ||
       nextUri.trim() !== "" ||
@@ -68,6 +94,7 @@ export default function ConfigurationPage() {
   if (!application) return null;
   const app = application;
   const readOnly = app.ownership === "manifest";
+  const usesRefreshTokens = app.grant_types.includes("refresh_token");
   function addUri() {
     const candidate = nextUri.trim();
     const parsed = redirectUriSchema.safeParse(candidate);
@@ -142,6 +169,8 @@ export default function ConfigurationPage() {
           requireConsent,
           portalEnabled,
           launchUri: launchUri || null,
+          accessTokenLifetimeSeconds: accessLifetime,
+          refreshTokenLifetimeSeconds: refreshLifetime,
           version: app.version,
         }),
       });
@@ -164,6 +193,8 @@ export default function ConfigurationPage() {
     setLaunchUri(app.launch_uri ?? "");
     setRequireConsent(app.require_consent);
     setPostLogoutUris(app.post_logout_redirect_uris.join("\n"));
+    setAccessLifetime(app.access_token_lifetime_seconds);
+    setRefreshLifetime(app.refresh_token_lifetime_seconds);
     setError(undefined);
   }
   const fieldError = (field: ErrorField) => (errorField === field ? error : undefined);
@@ -346,6 +377,57 @@ export default function ConfigurationPage() {
                   value={postLogoutUris}
                 />
               </Field>
+            </div>
+          </Card>
+
+          <Card>
+            <CardHeader
+              description="How long issued tokens stay valid. Changes apply to tokens issued from now on."
+              title="Token lifetimes"
+            />
+            <div className="grid gap-4 p-4 sm:grid-cols-2 sm:p-5">
+              <Field
+                description="Shorter lifetimes limit how long a leaked token is useful."
+                label="Access token"
+              >
+                <Select
+                  disabled={readOnly}
+                  name="accessTokenLifetimeSeconds"
+                  onChange={(event) => {
+                    setAccessLifetime(Number(event.target.value));
+                    setError(undefined);
+                  }}
+                  value={accessLifetime}
+                >
+                  {withCurrent(accessLifetimes, accessLifetime).map((seconds) => (
+                    <option key={seconds} value={seconds}>
+                      {lifetimeLabel(seconds)}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              {usesRefreshTokens && (
+                <Field
+                  description="After this, people sign in again instead of refreshing silently."
+                  label="Refresh token"
+                >
+                  <Select
+                    disabled={readOnly}
+                    name="refreshTokenLifetimeSeconds"
+                    onChange={(event) => {
+                      setRefreshLifetime(Number(event.target.value));
+                      setError(undefined);
+                    }}
+                    value={refreshLifetime}
+                  >
+                    {withCurrent(refreshLifetimes, refreshLifetime).map((seconds) => (
+                      <option key={seconds} value={seconds}>
+                        {lifetimeLabel(seconds)}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              )}
             </div>
           </Card>
 

@@ -37,6 +37,7 @@ export default function AgentsPage() {
   const [jwk, setJwk] = useState("");
   const [rotatingKey, setRotatingKey] = useState(false);
   const [disabling, setDisabling] = useState<AgentRow>();
+  const [enablingId, setEnablingId] = useState<string>();
   const agents = useQuery({
     queryKey: ["agents"],
     queryFn: () => apiFetch<{ data: AgentRow[] }>("/api/v1/agents"),
@@ -79,6 +80,7 @@ export default function AgentsPage() {
         method: "POST",
         body: JSON.stringify({ publicJwk }),
       });
+      await queryClient.invalidateQueries({ queryKey: ["agents"] });
       toast.success(`${rotating.display_name} signing key rotated.`);
       setRotating(undefined);
       setJwk("");
@@ -109,6 +111,7 @@ export default function AgentsPage() {
           description="Authometry could not load registered agents. Check your connection, then retry."
           headingLevel="h2"
           onRetry={() => void agents.refetch()}
+          retrying={agents.isRefetching}
           title="Unable to load agents"
         />
       ) : agents.data?.data.length ? (
@@ -144,12 +147,18 @@ export default function AgentsPage() {
                     className={agent.status === "active" ? "hover:text-[var(--danger)]" : undefined}
                     onClick={() => {
                       if (agent.status === "active") setDisabling(agent);
-                      else void setEnabled(agent, true);
+                      else {
+                        setEnablingId(agent.id);
+                        void setEnabled(agent, true)
+                          .catch(() => undefined)
+                          .finally(() => setEnablingId(undefined));
+                      }
                     }}
+                    loading={enablingId === agent.id}
                     size="compact"
                     variant={agent.status === "active" ? "ghost" : "secondary"}
                   >
-                    {agent.status === "active" ? (
+                    {enablingId === agent.id ? null : agent.status === "active" ? (
                       <Power aria-hidden="true" className="size-3.5" />
                     ) : (
                       <ShieldCheck aria-hidden="true" className="size-3.5" />
@@ -183,7 +192,9 @@ export default function AgentsPage() {
                     "Delegation",
                     agent.may_delegate
                       ? `Up to depth ${agent.maximum_delegation_depth}`
-                      : "Not allowed",
+                      : agent.may_receive_delegation
+                        ? "Receive only"
+                        : "Not allowed",
                   ],
                 ].map(([label, value]) => (
                   <div className="bg-[var(--surface-subtle)] px-4 py-3" key={label}>

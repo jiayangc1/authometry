@@ -19,6 +19,13 @@ interface GeneralSettings {
   issuer: string;
 }
 
+const integrationLabels: Record<string, string> = {
+  local: "Email and password sign-in",
+  google: "Google sign-in",
+  github: "GitHub sign-in",
+  smtp: "Email delivery (SMTP)",
+};
+
 export default function GeneralSettingsPage() {
   const client = useQueryClient();
   const query = useQuery({
@@ -44,7 +51,10 @@ export default function GeneralSettingsPage() {
     mutationFn: () =>
       apiFetch("/api/v1/settings/general", {
         method: "PATCH",
-        body: JSON.stringify({ workspaceName, environmentName }),
+        body: JSON.stringify({
+          workspaceName: workspaceName.trim(),
+          environmentName: environmentName.trim(),
+        }),
       }),
     onSuccess: async () => {
       await Promise.all([
@@ -63,6 +73,7 @@ export default function GeneralSettingsPage() {
         description="Authometry could not load general settings. Check your connection, then retry."
         headingLevel="h2"
         onRetry={() => void query.refetch()}
+        retrying={query.isRefetching}
         title="Unable to load general settings"
       />
     );
@@ -104,6 +115,7 @@ export default function GeneralSettingsPage() {
               <Input
                 autoComplete="off"
                 maxLength={100}
+                minLength={2}
                 name="workspaceName"
                 onChange={(event) => setWorkspaceName(event.target.value)}
                 required
@@ -117,6 +129,7 @@ export default function GeneralSettingsPage() {
               <Input
                 autoComplete="off"
                 maxLength={100}
+                minLength={2}
                 name="environmentName"
                 onChange={(event) => setEnvironmentName(event.target.value)}
                 required
@@ -165,7 +178,7 @@ export default function GeneralSettingsPage() {
           <ul className="divide-y divide-[var(--border)] rounded-[var(--radius-control)] border border-[var(--border)]">
             {Object.entries(providers.data ?? {}).map(([name, provider]) => (
               <li className="flex min-h-11 items-center justify-between gap-3 px-3" key={name}>
-                <span className="text-[13px]">{name === "github" ? "GitHub" : humanize(name)}</span>
+                <span className="text-[13px]">{integrationLabels[name] ?? humanize(name)}</span>
                 <StatusBadge
                   label={provider.enabled ? "Configured" : "Not configured"}
                   tone={provider.enabled ? "success" : "neutral"}

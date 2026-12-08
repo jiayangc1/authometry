@@ -122,7 +122,12 @@ export const managementOperations: readonly ManagementOperation[] = [
   ),
   operation("GET", "/traces", "List redacted authorization traces.", /^\/traces$/),
   operation("GET", "/traces/:traceId", "Read a redacted authorization trace.", /^\/traces\/[^/]+$/),
-  operation("GET", "/users", "List identity users.", /^\/users$/),
+  operation(
+    "GET",
+    "/users",
+    "List identity users. Query: q, status, limit (default 50, max 200), offset.",
+    /^\/users$/,
+  ),
   operation("POST", "/users", "Create a password identity user.", /^\/users$/),
   operation(
     "GET",
@@ -136,7 +141,12 @@ export const managementOperations: readonly ManagementOperation[] = [
     "Permanently delete an identity user and notify provisioning connections.",
     /^\/users\/[^/]+$/,
   ),
-  operation("GET", "/sessions", "List identity sessions.", /^\/sessions$/),
+  operation(
+    "GET",
+    "/sessions",
+    "List identity sessions. Query: q, status, limit (default 50, max 200), offset.",
+    /^\/sessions$/,
+  ),
   operation(
     "POST",
     "/sessions/:sessionId/revoke",
@@ -332,7 +342,7 @@ export const managementOperationInputs: Readonly<Record<string, string>> = {
     "Body: { name: string, slug: lowercase-hyphenated string, type: web|spa|native|machine|device, description?: string, logoUri?: HTTPS image URL, redirectUris: absolute URI[], postLogoutRedirectUris?: absolute URI[], portalEnabled?: boolean, launchUri?: OIDC login-initiation URL (defaults to /login on the first redirect URI's origin) }.",
   "POST /applications/slug": "Body: { name: string }.",
   "PATCH /applications/:applicationId":
-    "Body: { version: positive integer, name?: string, description?: string|null, logoUri?: HTTPS image URL|null, redirectUris?: absolute URI[], postLogoutRedirectUris?: absolute URI[], requirePkce?: boolean, requireConsent?: boolean, allowedScopes?: scope name[], portalEnabled?: boolean, launchUri?: OIDC login-initiation URL|null }.",
+    "Body: { version: positive integer, name?: string, description?: string|null, logoUri?: HTTPS image URL|null, redirectUris?: absolute URI[], postLogoutRedirectUris?: absolute URI[], requirePkce?: boolean, requireConsent?: boolean, allowedScopes?: scope name[], portalEnabled?: boolean, launchUri?: OIDC login-initiation URL|null, accessTokenLifetimeSeconds?: 60..86400, refreshTokenLifetimeSeconds?: 300..31536000 }.",
   "DELETE /applications/:applicationId":
     "No body. Permanently deletes a dashboard-owned application and its active sessions, grants, tokens, and credentials.",
   "POST /applications/:applicationId/credentials":

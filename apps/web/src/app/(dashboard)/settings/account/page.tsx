@@ -11,6 +11,7 @@ import { ErrorState, ListSkeleton } from "@/components/data-display/states";
 import { SettingsSection } from "@/components/settings/settings-section";
 import { ConfirmDialog } from "@/components/overlays/confirm-dialog";
 import { apiFetch } from "@/lib/api";
+import { initials } from "@/lib/format";
 
 type SocialProvider = "google" | "github";
 
@@ -90,17 +91,13 @@ export default function AccountSettingsPage() {
             description="Authometry could not load your account. Check your connection, then retry."
             headingLevel="h3"
             onRetry={() => void me.refetch()}
+            retrying={me.isRefetching}
             title="Unable to load your account"
           />
         ) : (
           <div className="flex items-center gap-4">
             <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[var(--geist-blue-700)] to-[var(--geist-purple-700)] text-sm font-semibold text-white">
-              {(me.data?.user.name ?? "A")
-                .split(/\s+/)
-                .map((part) => part[0])
-                .slice(0, 2)
-                .join("")
-                .toUpperCase()}
+              {initials(me.data?.user.name, me.data?.user.email)}
             </span>
             <div className="min-w-0">
               <p className="truncate text-sm font-medium">{me.data?.user.name ?? "—"}</p>
@@ -123,6 +120,7 @@ export default function AccountSettingsPage() {
             description="Authometry could not load connected accounts. Check your connection, then retry."
             headingLevel="h3"
             onRetry={() => void connections.refetch()}
+            retrying={connections.isRefetching}
             title="Unable to load social sign-in"
           />
         ) : connections.data?.data.length ? (

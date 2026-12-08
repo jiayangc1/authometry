@@ -126,6 +126,7 @@ export default function PolicyDetailPage() {
               : "Authometry could not reach the API. Check your connection, then retry."
           }
           onRetry={() => void query.refetch()}
+          retrying={query.isRefetching}
           title={missing ? "Policy not found" : "Unable to load policy"}
         />
       </PageContainer>
