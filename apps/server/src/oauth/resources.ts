@@ -24,9 +24,11 @@ export async function defaultEnvironment(request?: Request): Promise<IssuerEnvir
      ORDER BY w.created_at, e.is_default DESC LIMIT 1`,
     [workspaceSlug, environmentSlug],
   );
-  if (!environment)
-    throw new ApiError(503, "not_configured", "Authometry has not been bootstrapped.");
-  return environment;
+  if (environment) return environment;
+  if (workspaceSlug || environmentSlug) {
+    throw new ApiError(404, "environment_not_found", "The selected environment was not found.");
+  }
+  throw new ApiError(503, "not_configured", "Authometry has not been bootstrapped.");
 }
 
 export function mcpResourceForIssuer(issuer: string): string {

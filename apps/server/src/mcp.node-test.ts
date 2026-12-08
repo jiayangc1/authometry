@@ -5,6 +5,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import express from "express";
 import type { QueryResultRow } from "pg";
 import request from "supertest";
+import { pool } from "./db.js";
 import { createApp } from "./index.js";
 import { adminIdTokenClaims } from "./lib/oauth.js";
 import { createAuthometryMcpServer, handleMcpRequest, type McpPrincipal } from "./mcp.js";
@@ -91,6 +92,34 @@ await test("MCP resource identifiers retain issuer paths and produce RFC 9728 me
   );
   assert.equal(resourceIndicatorsMatch("https://AUTH.example.com:443/w/acme/mcp", resource), true);
   assert.equal(resourceIndicatorsMatch("https://auth.example.com/w/other/mcp", resource), false);
+});
+
+await test("OAuth metadata distinguishes a missing issuer path from an unconfigured instance", async (t) => {
+  const root = new URL(environment.issuer);
+  const staging = new URL("/staging", root);
+  t.mock.method(pool, "query", async (_statement: string, [workspace, slug]: string[]) => {
+    if (workspace || (slug && slug !== "staging")) return { rows: [] };
+    return { rows: [{ issuer: slug ? staging.href : root.origin }] };
+  });
+  const app = createApp();
+
+  const missing = await request(app).get("/.well-known/oauth-authorization-server/mcp").expect(404);
+  assert.equal(missing.body.error.code, "environment_not_found");
+
+  const scoped = await request(app)
+    .get("/.well-known/oauth-authorization-server/staging")
+    .expect(200);
+  assert.equal(scoped.body.issuer, staging.href);
+
+  const discovery = await request(app).get("/.well-known/oauth-authorization-server").expect(200);
+  assert.equal(discovery.body.issuer, root.origin);
+
+  t.mock.restoreAll();
+  t.mock.method(pool, "query", async () => ({ rows: [] }));
+  const unconfigured = await request(app)
+    .get("/.well-known/oauth-authorization-server")
+    .expect(503);
+  assert.equal(unconfigured.body.error.code, "not_configured");
 });
 
 await test("MCP dynamic registration accepts public PKCE clients and rejects unsafe callbacks", () => {
