@@ -54,6 +54,7 @@ export default function ConfigurationPage() {
   const [postLogoutUris, setPostLogoutUris] = useState("");
   const [accessLifetime, setAccessLifetime] = useState(900);
   const [refreshLifetime, setRefreshLifetime] = useState(2_592_000);
+  const [tokenEndpointAuthMethod, setTokenEndpointAuthMethod] = useState("client_secret_basic");
   const [error, setErrorMessage] = useState<string>();
   const [errorField, setErrorField] = useState<ErrorField>();
   const [saving, setSaving] = useState(false);
@@ -73,6 +74,7 @@ export default function ConfigurationPage() {
       setPostLogoutUris(application.post_logout_redirect_uris.join("\n"));
       setAccessLifetime(application.access_token_lifetime_seconds);
       setRefreshLifetime(application.refresh_token_lifetime_seconds);
+      setTokenEndpointAuthMethod(application.token_endpoint_auth_method);
     }
   }, [application]);
   const dirty = Boolean(
@@ -85,6 +87,7 @@ export default function ConfigurationPage() {
       requireConsent !== application.require_consent ||
       accessLifetime !== application.access_token_lifetime_seconds ||
       refreshLifetime !== application.refresh_token_lifetime_seconds ||
+      tokenEndpointAuthMethod !== application.token_endpoint_auth_method ||
       JSON.stringify(lines(postLogoutUris)) !==
         JSON.stringify(application.post_logout_redirect_uris) ||
       nextUri.trim() !== "" ||
@@ -95,6 +98,8 @@ export default function ConfigurationPage() {
   const app = application;
   const readOnly = app.ownership === "manifest";
   const usesRefreshTokens = app.grant_types.includes("refresh_token");
+  const usesClientSecret =
+    ["web", "machine"].includes(app.type) && app.token_endpoint_auth_method !== "private_key_jwt";
   function addUri() {
     const candidate = nextUri.trim();
     const parsed = redirectUriSchema.safeParse(candidate);
@@ -171,6 +176,7 @@ export default function ConfigurationPage() {
           launchUri: launchUri || null,
           accessTokenLifetimeSeconds: accessLifetime,
           refreshTokenLifetimeSeconds: refreshLifetime,
+          ...(usesClientSecret ? { tokenEndpointAuthMethod } : {}),
           version: app.version,
         }),
       });
@@ -195,12 +201,14 @@ export default function ConfigurationPage() {
     setPostLogoutUris(app.post_logout_redirect_uris.join("\n"));
     setAccessLifetime(app.access_token_lifetime_seconds);
     setRefreshLifetime(app.refresh_token_lifetime_seconds);
+    setTokenEndpointAuthMethod(app.token_endpoint_auth_method);
     setError(undefined);
   }
   const fieldError = (field: ErrorField) => (errorField === field ? error : undefined);
   const securitySettings = [
     ["Authorization Code", "Enabled"],
     ["PKCE", application.require_pkce ? "Required" : "Optional"],
+    ["Token endpoint auth", application.token_endpoint_auth_method],
     ["Implicit grant", "Unavailable"],
     ["Password grant", "Unavailable"],
     ["Refresh-token rotation", application.rotate_refresh_tokens ? "Enabled" : "Disabled"],
@@ -379,6 +387,34 @@ export default function ConfigurationPage() {
               </Field>
             </div>
           </Card>
+
+          {usesClientSecret && (
+            <Card>
+              <CardHeader
+                description="How this confidential client authenticates at the token endpoint."
+                title="Client authentication"
+              />
+              <div className="p-4 sm:p-5">
+                <Field
+                  description="Confidential clients may authenticate with HTTP Basic or form body credentials, as long as both are not mixed in one request."
+                  label="Token endpoint authentication method"
+                >
+                  <Select
+                    disabled={readOnly}
+                    name="tokenEndpointAuthMethod"
+                    onChange={(event) => {
+                      setTokenEndpointAuthMethod(event.target.value);
+                      setError(undefined);
+                    }}
+                    value={tokenEndpointAuthMethod}
+                  >
+                    <option value="client_secret_basic">HTTP Basic (client_secret_basic)</option>
+                    <option value="client_secret_post">Form body (client_secret_post)</option>
+                  </Select>
+                </Field>
+              </div>
+            </Card>
+          )}
 
           <Card>
             <CardHeader

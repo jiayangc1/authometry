@@ -48,7 +48,7 @@ Token, device, revocation, and introspection requests use `application/x-www-for
 | `machine` | Service-to-service process                  | `client_secret_basic` preferred                    |
 | `device`  | Input-constrained device                    | Depends on whether the device can protect a secret |
 
-With HTTP Basic authentication, encode `client_id:client_secret` and send it in `Authorization: Basic ...`. With `client_secret_post`, send both values in the form body. Public clients send `client_id` and no secret.
+With HTTP Basic authentication, encode `client_id:client_secret` and send it in `Authorization: Basic ...`. With `client_secret_post`, send both values in the form body. Confidential secret clients accept either `client_secret_basic` or `client_secret_post`, as long as a single request does not mix both methods. Public clients send `client_id` and no secret.
 
 Discovery and OAuth protocol endpoints allow credential-free CORS for public browser clients. SPAs must still use Authorization Code with S256 PKCE, keep their client secret empty, and send users to the authorization endpoint as a top-level navigation. CORS does not permit dashboard cookies or management API access from another origin.
 

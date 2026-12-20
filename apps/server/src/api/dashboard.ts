@@ -198,7 +198,7 @@ dashboardRouter.post(
             : input.type === "device"
               ? ["urn:ietf:params:oauth:grant-type:device_code", "refresh_token"]
               : ["authorization_code", "refresh_token"],
-          needsSecret ? "client_secret_basic" : "none",
+          needsSecret ? (input.tokenEndpointAuthMethod ?? "client_secret_basic") : "none",
           input.type !== "machine",
           defaults?.require_consent ?? true,
           input.allowedScopes ?? (input.type === "machine" ? [] : ["openid", "profile", "email"]),
@@ -274,10 +274,12 @@ dashboardRouter.patch(
       .parse(request.body);
     const [existing] = await query<{
       ownership: string;
+      type: string;
+      token_endpoint_auth_method: string;
       portal_enabled: boolean;
       launch_uri: string | null;
     }>(
-      `SELECT ownership, portal_enabled, launch_uri FROM oauth_applications
+      `SELECT ownership, type, token_endpoint_auth_method, portal_enabled, launch_uri FROM oauth_applications
        WHERE id = $1 AND environment_id = $2 AND client_id_source <> 'dynamic'`,
       [request.params.applicationId, request.environment!.id],
     );
@@ -288,6 +290,17 @@ dashboardRouter.patch(
         409,
         "manifest_managed",
         "This application is managed by a manifest and is read-only.",
+      );
+    }
+    if (
+      input.tokenEndpointAuthMethod &&
+      (!["web", "machine"].includes(existing.type) ||
+        existing.token_endpoint_auth_method === "private_key_jwt")
+    ) {
+      throw new ApiError(
+        422,
+        "invalid_auth_method",
+        "Token endpoint authentication method can only be changed on secret-authenticated confidential applications.",
       );
     }
     const nextPortalEnabled = input.portalEnabled ?? existing.portal_enabled;
@@ -310,6 +323,7 @@ dashboardRouter.patch(
         logo_uri = CASE WHEN $14::boolean THEN $15 ELSE logo_uri END,
         access_token_lifetime_seconds = COALESCE($17, access_token_lifetime_seconds),
         refresh_token_lifetime_seconds = COALESCE($18, refresh_token_lifetime_seconds),
+        token_endpoint_auth_method = COALESCE($19, token_endpoint_auth_method),
         version = version + 1, updated_at = now()
        WHERE id = $1 AND environment_id = $2 AND version = $16 RETURNING *`,
       [
@@ -331,6 +345,7 @@ dashboardRouter.patch(
         input.version,
         input.accessTokenLifetimeSeconds ?? null,
         input.refreshTokenLifetimeSeconds ?? null,
+        input.tokenEndpointAuthMethod ?? null,
       ],
     );
     if (!updated)

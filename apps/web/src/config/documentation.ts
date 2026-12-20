@@ -161,7 +161,7 @@ export const documentationPages: DocumentationPage[] = [
       {
         title: "Client authentication",
         paragraphs: [
-          "Confidential clients use their configured client_secret_basic or client_secret_post method. Public clients send client_id and no secret. Mixing methods or sending a secret for a public client returns invalid_client.",
+          "Confidential secret clients accept either client_secret_basic (HTTP Basic) or client_secret_post (form body). Public clients send client_id and no secret. Mixing methods in one request or sending a secret for a public client returns invalid_client.",
         ],
       },
       {

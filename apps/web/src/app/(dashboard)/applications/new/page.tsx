@@ -19,7 +19,7 @@ import { Button, Checkbox, Note, cn } from "@authometry/ui";
 import { CodeBlock, Snippet } from "@/components/data-display/copyable-value";
 import { Breadcrumbs, PageContainer, PageHeader } from "@/components/layout/page";
 import { Card, CardFooter, CardHeader } from "@/components/ui/card";
-import { ChoiceRow, Field, Input, Textarea } from "@/components/ui/form";
+import { ChoiceRow, Field, Input, Select, Textarea } from "@/components/ui/form";
 import { apiFetch } from "@/lib/api";
 import { useUnsavedChanges } from "@/lib/use-unsaved-changes";
 
@@ -88,6 +88,9 @@ export default function NewApplicationPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [type, setType] = useState<ApplicationType>("web");
+  const [tokenEndpointAuthMethod, setTokenEndpointAuthMethod] = useState<
+    "client_secret_basic" | "client_secret_post"
+  >("client_secret_basic");
   const [slugEdited, setSlugEdited] = useState(false);
   const [secret, setSecret] = useState<{ id: string; clientId: string; clientSecret: string }>();
   const [acknowledged, setAcknowledged] = useState(false);
@@ -129,6 +132,7 @@ export default function NewApplicationPage() {
             redirectUris: type !== "machine" && values.redirectUri ? [values.redirectUri] : [],
             postLogoutRedirectUris: [],
             launchUri: (type !== "machine" && values.launchUri) || undefined,
+            ...(["web", "machine"].includes(type) ? { tokenEndpointAuthMethod } : {}),
           }),
         },
       );
@@ -314,6 +318,26 @@ export default function NewApplicationPage() {
                 {...form.register("logoUri")}
               />
             </Field>
+            {["web", "machine"].includes(type) && (
+              <Field
+                className="sm:col-span-2"
+                description="Both HTTP Basic and form-body secrets are accepted for confidential clients, as long as a request does not mix both."
+                label="Token endpoint authentication method"
+              >
+                <Select
+                  name="tokenEndpointAuthMethod"
+                  onChange={(event) =>
+                    setTokenEndpointAuthMethod(
+                      event.target.value as "client_secret_basic" | "client_secret_post",
+                    )
+                  }
+                  value={tokenEndpointAuthMethod}
+                >
+                  <option value="client_secret_basic">HTTP Basic (client_secret_basic)</option>
+                  <option value="client_secret_post">Form body (client_secret_post)</option>
+                </Select>
+              </Field>
+            )}
           </div>
         </Card>
         {type !== "machine" && (

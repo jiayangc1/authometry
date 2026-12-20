@@ -96,7 +96,9 @@ export default function CredentialsPage() {
               "Authentication",
               publicTypes.has(application.type)
                 ? "Public client — uses PKCE, no secret"
-                : "Confidential client — client secret",
+                : application.token_endpoint_auth_method === "private_key_jwt"
+                  ? "Confidential client — private_key_jwt"
+                  : `Confidential client — ${application.token_endpoint_auth_method} (accepts HTTP Basic or form body secret)`,
             ],
           ]}
         />

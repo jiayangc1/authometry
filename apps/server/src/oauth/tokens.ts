@@ -10,7 +10,12 @@ import { ApiError, asyncRoute } from "../lib/http.js";
 import { issueTokenSet, verifyPkce } from "../lib/oauth.js";
 import { verifyOAuthJwt } from "../lib/signing.js";
 import { TraceRecorder } from "../lib/trace.js";
-import { authenticateClient, findApplicationByClientId, oauthError } from "./common.js";
+import {
+  authenticateClient,
+  findApplicationByClientId,
+  oauthError,
+  type AuthenticatedClientMethod,
+} from "./common.js";
 import type { IdentityUserRow, OAuthApplicationRow } from "./types.js";
 import {
   defaultEnvironment,
@@ -808,36 +813,51 @@ tokenRouter.post(
   asyncRoute(async (request, response) => {
     noStore(response);
     let trace: TraceRecorder | undefined;
+    let authMethod: AuthenticatedClientMethod | undefined;
+    const grantType = String(request.body?.grant_type ?? "");
     try {
-      const application = await authenticateClient(request);
-      const grantType = String(request.body.grant_type ?? "");
+      const application = await authenticateClient(request, {
+        onApplicationResolved: (resolved) => {
+          trace = new TraceRecorder({
+            workspaceId: resolved.workspace_id,
+            environmentId: resolved.environment_id,
+            endpoint: "/oauth/token",
+            method: "POST",
+            eventType: "token_request",
+            applicationId: resolved.id,
+            applicationName: resolved.name,
+            clientId: resolved.client_id,
+            grantType: grantType || "unknown",
+            request: {
+              query: (request.body ?? {}) as Record<string, unknown>,
+              headers: request.headers,
+            },
+          });
+          trace.step(
+            "Request received",
+            "passed",
+            "POST /oauth/token",
+            "The token endpoint received the request.",
+          );
+        },
+        onAuthenticated: (method) => {
+          authMethod = method;
+        },
+      });
+      const resolvedTrace = trace;
+      if (!resolvedTrace) {
+        throw new Error("Token request trace was not initialized.");
+      }
+      const methodLabel = authMethod ?? application.token_endpoint_auth_method;
+      resolvedTrace.step(
+        "Client authenticated",
+        "passed",
+        `${application.client_id} (${methodLabel})`,
+        `The client authenticated using ${methodLabel}.`,
+      );
       if (!application.grant_types.includes(grantType)) {
         throw new ApiError(400, "unauthorized_client", "This grant is not enabled for the client.");
       }
-      trace = new TraceRecorder({
-        workspaceId: application.workspace_id,
-        environmentId: application.environment_id,
-        endpoint: "/oauth/token",
-        method: "POST",
-        eventType: "token_request",
-        applicationId: application.id,
-        applicationName: application.name,
-        clientId: application.client_id,
-        grantType,
-        request: { query: request.body, headers: request.headers },
-      });
-      trace.step(
-        "Request received",
-        "passed",
-        "POST /oauth/token",
-        "The token endpoint received the request.",
-      );
-      trace.step(
-        "Client authenticated",
-        "passed",
-        application.client_id,
-        "The client authenticated using its configured method.",
-      );
       let tokens: Record<string, unknown>;
       switch (grantType) {
         case "authorization_code":
@@ -845,14 +865,14 @@ tokenRouter.post(
             application,
             request.body as Record<string, unknown>,
             request,
-            trace,
+            resolvedTrace,
           );
           break;
         case "refresh_token":
           tokens = await refreshTokenGrant(
             application,
             String(request.body.refresh_token ?? ""),
-            trace,
+            resolvedTrace,
             request.body.scope ? String(request.body.scope) : undefined,
             request.body.resource ? String(request.body.resource) : undefined,
           );
@@ -895,7 +915,7 @@ tokenRouter.post(
           tokens = await deviceCodeGrant(
             application,
             String(request.body.device_code ?? ""),
-            trace,
+            resolvedTrace,
           );
           break;
         case "urn:ietf:params:oauth:grant-type:token-exchange":
@@ -903,7 +923,7 @@ tokenRouter.post(
             application,
             request.body as Record<string, unknown>,
             request,
-            trace,
+            resolvedTrace,
           );
           break;
         default:
@@ -913,14 +933,14 @@ tokenRouter.post(
             "The requested grant type is not supported.",
           );
       }
-      trace.step(
+      resolvedTrace.step(
         "Token issued",
         "passed",
         "Signed token response",
         "The request passed validation and tokens were issued.",
       );
       await recordApplicationUsage(application.id);
-      await trace.finish("success");
+      await resolvedTrace.finish("success");
       response.json(tokens);
     } catch (error) {
       if (error instanceof ApiError) {

@@ -30,57 +30,119 @@ export function assertApplicationRoute(application: OAuthApplicationRow, request
   }
 }
 
-function parseBasicAuthorization(
-  request: Request,
-): { clientId: string; secret: string } | undefined {
+export type AuthenticatedClientMethod =
+  "none" | "client_secret_basic" | "client_secret_post" | "private_key_jwt";
+
+export interface AuthenticateClientOptions {
+  onApplicationResolved?: (application: OAuthApplicationRow) => void;
+  onAuthenticated?: (method: AuthenticatedClientMethod) => void;
+}
+
+function decodeFormComponent(value: string): string {
+  return decodeURIComponent(value.replace(/\+/g, "%20"));
+}
+
+function parseBasicAuthorization(request: Request):
+  | { present: false }
+  | { present: true; valid: false }
+  | {
+      present: true;
+      valid: true;
+      clientId: string;
+      secret: string;
+    } {
   const value = request.get("authorization");
-  if (!value?.startsWith("Basic ")) return undefined;
+  const match = value?.match(/^Basic\s+(.+)$/i);
+  if (!match) return { present: false };
   try {
-    const decoded = Buffer.from(value.slice(6), "base64").toString("utf8");
+    const decoded = Buffer.from(match[1]!, "base64").toString("utf8");
     const separator = decoded.indexOf(":");
-    if (separator < 0) return undefined;
+    if (separator < 0) return { present: true, valid: false };
     return {
-      clientId: decodeURIComponent(decoded.slice(0, separator)),
-      secret: decodeURIComponent(decoded.slice(separator + 1)),
+      present: true,
+      valid: true,
+      clientId: decodeFormComponent(decoded.slice(0, separator)),
+      secret: decodeFormComponent(decoded.slice(separator + 1)),
     };
   } catch {
-    return undefined;
+    return { present: true, valid: false };
   }
 }
 
-export async function authenticateClient(request: Request): Promise<OAuthApplicationRow> {
+export async function authenticateClient(
+  request: Request,
+  options?: AuthenticateClientOptions,
+): Promise<OAuthApplicationRow> {
   const basic = parseBasicAuthorization(request);
-  const clientId = basic?.clientId ?? String(request.body.client_id ?? "");
-  const suppliedSecret = basic?.secret ?? String(request.body.client_secret ?? "");
-  const application = await findApplicationByClientId(clientId);
+  const body = (request.body ?? {}) as Record<string, unknown>;
+  const bodyClientId = typeof body.client_id === "string" ? body.client_id : "";
+  const bodyClientSecret = typeof body.client_secret === "string" ? body.client_secret : "";
+  const bodyAssertionType =
+    typeof body.client_assertion_type === "string" ? body.client_assertion_type : "";
+  const bodyAssertion = typeof body.client_assertion === "string" ? body.client_assertion : "";
+
+  const basicCredentials = basic.present && basic.valid ? basic : undefined;
+  const clientId = basicCredentials?.clientId || bodyClientId;
+  const application = clientId ? await findApplicationByClientId(clientId) : undefined;
+  if (application) options?.onApplicationResolved?.(application);
+
+  if (basic.present && !basic.valid) {
+    throw new ApiError(401, "invalid_client", "The HTTP Basic authorization header is malformed.");
+  }
   if (!application || application.status !== "active") {
     throw new ApiError(401, "invalid_client", "Client authentication failed.");
   }
   assertApplicationRoute(application, request);
+
+  const hasBasic = Boolean(basicCredentials);
+  const hasBodySecret = bodyClientSecret.length > 0;
+  const hasAssertion = bodyAssertion.length > 0 || bodyAssertionType.length > 0;
+  if (Number(hasBasic) + Number(hasBodySecret) + Number(hasAssertion) > 1) {
+    throw new ApiError(
+      401,
+      "invalid_client",
+      "Use only one client authentication method per request.",
+    );
+  }
+  if (basicCredentials && bodyClientId && bodyClientId !== basicCredentials.clientId) {
+    throw new ApiError(
+      401,
+      "invalid_client",
+      "The client ID in HTTP Basic authentication does not match the request body.",
+    );
+  }
+
   if (application.token_endpoint_auth_method === "none") {
-    if (suppliedSecret)
+    if (hasBasic || hasBodySecret || hasAssertion) {
       throw new ApiError(401, "invalid_client", "This public client does not use a client secret.");
+    }
+    options?.onAuthenticated?.("none");
     return application;
   }
   if (application.token_endpoint_auth_method === "private_key_jwt") {
-    const assertionType = String(request.body.client_assertion_type ?? "");
-    const assertion = String(request.body.client_assertion ?? "");
-    if (assertionType !== "urn:ietf:params:oauth:client-assertion-type:jwt-bearer" || !assertion) {
+    if (
+      bodyAssertionType !== "urn:ietf:params:oauth:client-assertion-type:jwt-bearer" ||
+      !bodyAssertion
+    ) {
       throw new ApiError(401, "invalid_client", "A private_key_jwt client assertion is required.");
     }
     await verifyAgentAssertion(
-      assertion,
+      bodyAssertion,
       application.client_id,
       `${application.issuer}/oauth/token`,
     );
+    options?.onAuthenticated?.("private_key_jwt");
     return application;
   }
-  if (application.token_endpoint_auth_method === "client_secret_basic" && !basic) {
-    throw new ApiError(401, "invalid_client", "This client must authenticate with HTTP Basic.");
+
+  if (hasAssertion) {
+    throw new ApiError(
+      401,
+      "invalid_client",
+      "This client must authenticate with a client secret.",
+    );
   }
-  if (application.token_endpoint_auth_method === "client_secret_post" && basic) {
-    throw new ApiError(401, "invalid_client", "This client must authenticate in the request body.");
-  }
+  const suppliedSecret = basicCredentials?.secret ?? bodyClientSecret;
   if (!suppliedSecret) throw new ApiError(401, "invalid_client", "Client authentication failed.");
   const credentials = await query<{ secret_hash: string }>(
     `SELECT secret_hash FROM client_credentials
@@ -95,6 +157,7 @@ export async function authenticateClient(request: Request): Promise<OAuthApplica
     "UPDATE client_credentials SET last_used_at = now() WHERE application_id = $1 AND secret_hash = $2",
     [application.id, suppliedHash],
   );
+  options?.onAuthenticated?.(basicCredentials ? "client_secret_basic" : "client_secret_post");
   return application;
 }
 

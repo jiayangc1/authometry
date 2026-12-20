@@ -105,6 +105,15 @@ const uniqueStrings = <T extends z.ZodType<string>>(schema: T, maximum: number) 
     );
 
 const applicationTypeSchema = z.enum(["web", "spa", "native", "machine", "device"]);
+export const tokenEndpointAuthMethodSchema = z.enum([
+  "none",
+  "client_secret_basic",
+  "client_secret_post",
+]);
+export const confidentialTokenEndpointAuthMethodSchema = z.enum([
+  "client_secret_basic",
+  "client_secret_post",
+]);
 
 export const applicationInputSchema = z
   .object({
@@ -116,10 +125,29 @@ export const applicationInputSchema = z
     redirectUris: uniqueStrings(redirectUriSchema, 25),
     postLogoutRedirectUris: uniqueStrings(redirectUriSchema, 25).default([]),
     allowedScopes: uniqueStrings(scopeNameSchema, 100).min(1).optional(),
+    tokenEndpointAuthMethod: tokenEndpointAuthMethodSchema.optional(),
     portalEnabled: z.boolean().optional(),
     launchUri: applicationLaunchUriSchema.optional(),
   })
   .superRefine((value, context) => {
+    if (["web", "machine"].includes(value.type) && value.tokenEndpointAuthMethod === "none") {
+      context.addIssue({
+        code: "custom",
+        path: ["tokenEndpointAuthMethod"],
+        message: "Confidential applications require a client secret authentication method.",
+      });
+    }
+    if (
+      !["web", "machine"].includes(value.type) &&
+      value.tokenEndpointAuthMethod &&
+      value.tokenEndpointAuthMethod !== "none"
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["tokenEndpointAuthMethod"],
+        message: "Public applications must use none for token endpoint authentication.",
+      });
+    }
     if (["web", "spa", "native"].includes(value.type) && value.redirectUris.length === 0) {
       context.addIssue({
         code: "custom",
@@ -143,6 +171,7 @@ export const applicationUpdateSchema = z.object({
   logoUri: applicationLogoUriSchema.nullable().optional(),
   redirectUris: uniqueStrings(redirectUriSchema, 25).optional(),
   postLogoutRedirectUris: uniqueStrings(redirectUriSchema, 25).optional(),
+  tokenEndpointAuthMethod: confidentialTokenEndpointAuthMethodSchema.optional(),
   requirePkce: z.boolean().optional(),
   requireConsent: z.boolean().optional(),
   allowedScopes: uniqueStrings(scopeNameSchema, 100).optional(),

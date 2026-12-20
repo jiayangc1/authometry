@@ -75,14 +75,52 @@ describe("management schemas", () => {
       name: "  Customer Portal  ",
       description: "  Sign in here  ",
       redirectUris: [" https://client.example/callback "],
+      tokenEndpointAuthMethod: "client_secret_post",
     });
     expect(update.name).toBe("Customer Portal");
     expect(update.description).toBe("Sign in here");
     expect(update.redirectUris).toEqual(["https://client.example/callback"]);
+    expect(update.tokenEndpointAuthMethod).toBe("client_secret_post");
     expect(
       applicationUpdateSchema.safeParse({
         version: 1,
         postLogoutRedirectUris: ["http://public.example/logout"],
+      }).success,
+    ).toBe(false);
+    expect(
+      applicationUpdateSchema.safeParse({
+        version: 1,
+        tokenEndpointAuthMethod: "none",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("validates tokenEndpointAuthMethod compatibility with application type", () => {
+    expect(
+      applicationInputSchema.safeParse({
+        name: "Coolify",
+        slug: "coolify",
+        type: "web",
+        redirectUris: ["https://coolify.example/auth/oidc/callback"],
+        tokenEndpointAuthMethod: "client_secret_post",
+      }).success,
+    ).toBe(true);
+    expect(
+      applicationInputSchema.safeParse({
+        name: "Coolify",
+        slug: "coolify",
+        type: "web",
+        redirectUris: ["https://coolify.example/auth/oidc/callback"],
+        tokenEndpointAuthMethod: "none",
+      }).success,
+    ).toBe(false);
+    expect(
+      applicationInputSchema.safeParse({
+        name: "SPA",
+        slug: "spa-app",
+        type: "spa",
+        redirectUris: ["https://spa.example/callback"],
+        tokenEndpointAuthMethod: "client_secret_post",
       }).success,
     ).toBe(false);
   });
