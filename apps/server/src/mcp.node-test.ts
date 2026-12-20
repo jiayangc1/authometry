@@ -73,14 +73,22 @@ await test("MCP allows browser client preflight and exposes its OAuth challenge"
   assert.match(challenge.headers["www-authenticate"] as string, /resource_metadata=/);
 });
 
-await test("MCP challenges unauthenticated clients with OAuth resource metadata", async () => {
-  const response = await request(createApp()).post("/mcp").send({}).expect(401);
+await test("MCP resource metadata advertises refresh access for clients that discover scopes", async (t) => {
+  const issuer = "http://localhost:3000";
+  const metadataPath = "/.well-known/oauth-protected-resource/mcp";
+  t.mock.method(pool, "query", async () => ({ rows: [{ ...environment, issuer }] }));
+  const app = createApp();
+  const challenge = await request(app).post("/mcp").send({}).expect(401);
 
-  assert.match(
-    response.headers["www-authenticate"] as string,
-    /^Bearer realm="authometry-mcp", resource_metadata="http:\/\/localhost:3000\/\.well-known\/oauth-protected-resource\/mcp", scope="mcp:read mcp:write"$/,
+  assert.equal(
+    challenge.headers["www-authenticate"],
+    `Bearer realm="authometry-mcp", resource_metadata="${issuer}${metadataPath}", scope="mcp:read mcp:write"`,
   );
-  assert.equal(response.body.error.code, "authentication_required");
+  assert.equal(challenge.body.error.code, "authentication_required");
+
+  const metadata = await request(app).get(metadataPath).expect(200);
+  assert.equal(metadata.body.resource, `${issuer}/mcp`);
+  assert.deepEqual(metadata.body.scopes_supported, ["mcp:read", "mcp:write", "offline_access"]);
 });
 
 await test("MCP resource identifiers retain issuer paths and produce RFC 9728 metadata URLs", () => {

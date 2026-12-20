@@ -10,7 +10,7 @@ Point the client at the MCP URL on the environment's issuer:
 https://authometry.jiayangchen.com/mcp
 ```
 
-The client first receives a `401` challenge containing the protected-resource metadata URL and the requested `mcp:read mcp:write` scopes. It then discovers Authometry's authorization and token endpoints from OAuth or OpenID Provider metadata.
+The client first receives a `401` challenge containing the protected-resource metadata URL and the requested `mcp:read mcp:write` scopes. The resource metadata also advertises the optional `offline_access` scope so clients such as T3 Code can request automatic token renewal during consent. The client then discovers Authometry's authorization and token endpoints from OAuth or OpenID Provider metadata.
 
 Authometry supports anonymous Dynamic Client Registration for public MCP clients. Registrations require exact HTTPS or loopback HTTP redirect URIs, Authorization Code, S256 PKCE, and no client secret. Dynamically registered clients receive the MCP permissions plus the advertised `openid`, `email`, `profile`, `phone`, and `address` identity scopes that Codex may request. A pre-registered public application can also connect when it has the same redirect URI, grants, and scopes.
 

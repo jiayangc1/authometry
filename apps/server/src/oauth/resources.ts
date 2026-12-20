@@ -153,7 +153,7 @@ protectedResourceRouter.get(
       resource,
       resource_name: "Authometry MCP server",
       authorization_servers: [environment.issuer],
-      scopes_supported: ["mcp:read", "mcp:write"],
+      scopes_supported: ["mcp:read", "mcp:write", "offline_access"],
       bearer_methods_supported: ["header"],
       resource_documentation: `${env.PUBLIC_ORIGIN}/docs/mcp`,
     });
