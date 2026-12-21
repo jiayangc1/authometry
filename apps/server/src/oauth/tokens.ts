@@ -162,7 +162,7 @@ async function authorizationCodeGrant(
           authTime: authorizationCode.auth_time,
         },
         ...(authorizationCode.nonce ? { nonce: authorizationCode.nonce } : {}),
-        includeRefreshToken: authorizationCode.scope.includes("offline_access"),
+        includeRefreshToken: shouldIssueRefreshToken(application, authorizationCode.scope),
         accessTokenClaims: {
           authometry_principal: "admin",
           workspace_id: admin.workspace_id,
@@ -257,6 +257,23 @@ async function authorizationCodeGrant(
   });
 }
 
+// MCP clients often keep one credential for many parallel sessions. A token rotated this recently is
+// treated as a refresh race instead of theft.
+const mcpRefreshReuseGraceMs = 30_000;
+
+function isDynamicMcpClient(application: OAuthApplicationRow): boolean {
+  return application.client_id_source === "dynamic";
+}
+
+// Some MCP clients request only the scopes named in the 401 challenge and never ask for
+// offline_access, so registering for the refresh_token grant is enough to receive one.
+function shouldIssueRefreshToken(application: OAuthApplicationRow, scopes: string[]): boolean {
+  return (
+    scopes.includes("offline_access") ||
+    (isDynamicMcpClient(application) && application.grant_types.includes("refresh_token"))
+  );
+}
+
 async function refreshTokenGrant(
   application: OAuthApplicationRow,
   rawToken: string,
@@ -296,7 +313,11 @@ async function refreshTokenGrant(
     ) {
       throw new ApiError(400, "invalid_grant", "The refresh token is invalid or revoked.");
     }
-    if (current.consumed_at) {
+    const isRefreshRace =
+      isDynamicMcpClient(application) &&
+      current.consumed_at !== null &&
+      Date.now() - current.consumed_at.getTime() < mcpRefreshReuseGraceMs;
+    if (current.consumed_at && !isRefreshRace) {
       await client.query(
         "UPDATE refresh_token_families SET status = 'reused', revoked_reason = 'refresh_token_reuse', updated_at = now() WHERE id = $1",
         [current.family_id],
@@ -337,7 +358,21 @@ async function refreshTokenGrant(
       throw new ApiError(400, "invalid_target", "The refresh token is bound to another resource.");
     }
     const nextToken = randomToken(48);
-    await client.query("UPDATE refresh_tokens SET consumed_at = now() WHERE id = $1", [current.id]);
+    await client.query(
+      "UPDATE refresh_tokens SET consumed_at = COALESCE(consumed_at, now()) WHERE id = $1",
+      [current.id],
+    );
+    // MCP sign-ins expire after a period of inactivity, not a fixed time after the first sign-in.
+    let familyExpiresAt = current.family_expires_at;
+    if (isDynamicMcpClient(application)) {
+      const extended = await client.query<{ expires_at: Date }>(
+        `UPDATE refresh_token_families
+         SET expires_at = GREATEST(expires_at, now() + ($2 * interval '1 second')), updated_at = now()
+         WHERE id = $1 RETURNING expires_at`,
+        [current.family_id, application.refresh_token_lifetime_seconds],
+      );
+      familyExpiresAt = extended.rows[0]?.expires_at ?? familyExpiresAt;
+    }
     await client.query(
       `INSERT INTO refresh_tokens(family_id, token_hash, parent_id, expires_at)
        VALUES ($1,$2,$3,LEAST($4, now() + ($5 * interval '1 second')))`,
@@ -345,7 +380,7 @@ async function refreshTokenGrant(
         current.family_id,
         hashToken(nextToken),
         current.id,
-        current.family_expires_at,
+        familyExpiresAt,
         application.refresh_token_lifetime_seconds,
       ],
     );
