@@ -34,6 +34,7 @@ function makeApplication(overrides: Partial<OAuthApplicationRow> = {}): OAuthApp
     refresh_token_lifetime_seconds: 2_592_000,
     authorization_code_lifetime_seconds: 60,
     rotate_refresh_tokens: true,
+    refresh_token_reuse_grace_seconds: 0,
     ...overrides,
   };
 }

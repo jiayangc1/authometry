@@ -25,6 +25,7 @@ export interface OAuthApplicationRow {
   refresh_token_lifetime_seconds: number;
   authorization_code_lifetime_seconds: number;
   rotate_refresh_tokens: boolean;
+  refresh_token_reuse_grace_seconds: number;
 }
 
 export interface IdentityUserRow {

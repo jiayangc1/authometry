@@ -259,7 +259,7 @@ async function authorizationCodeGrant(
 
 // MCP clients often keep one credential for many parallel sessions. A token rotated this recently is
 // treated as a refresh race instead of theft.
-const mcpRefreshReuseGraceMs = 30_000;
+const mcpRefreshReuseGraceSeconds = 30;
 
 function isDynamicMcpClient(application: OAuthApplicationRow): boolean {
   return application.client_id_source === "dynamic";
@@ -313,10 +313,12 @@ async function refreshTokenGrant(
     ) {
       throw new ApiError(400, "invalid_grant", "The refresh token is invalid or revoked.");
     }
+    const reuseGraceSeconds = isDynamicMcpClient(application)
+      ? mcpRefreshReuseGraceSeconds
+      : application.refresh_token_reuse_grace_seconds;
     const isRefreshRace =
-      isDynamicMcpClient(application) &&
       current.consumed_at !== null &&
-      Date.now() - current.consumed_at.getTime() < mcpRefreshReuseGraceMs;
+      Date.now() - current.consumed_at.getTime() < reuseGraceSeconds * 1000;
     if (current.consumed_at && !isRefreshRace) {
       await client.query(
         "UPDATE refresh_token_families SET status = 'reused', revoked_reason = 'refresh_token_reuse', updated_at = now() WHERE id = $1",
