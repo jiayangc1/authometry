@@ -92,6 +92,10 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}, retry = 
   if (!response.ok) {
     const result = (await response.json().catch(() => undefined)) as
       { error?: { code?: string; message?: string; details?: unknown } } | undefined;
+    if (retry && response.status === 403 && result?.error?.code === "csrf_failed") {
+      const renewed = await fetch("/api/v1/auth/csrf", { credentials: "include" });
+      if (renewed.ok) return apiFetch<T>(path, init, false);
+    }
     throw new ApiClientError(
       response.status,
       result?.error?.code ?? "request_failed",

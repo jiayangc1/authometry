@@ -190,7 +190,11 @@ async function readAdminRefreshSession(request: Request): Promise<AdminRefreshSe
   };
 }
 
-async function renewAdminSession(response: Response, session: AdminRefreshSession): Promise<void> {
+async function renewAdminSession(
+  request: Request,
+  response: Response,
+  session: AdminRefreshSession,
+): Promise<void> {
   await query(
     "UPDATE admin_refresh_sessions SET expires_at = now() + interval '30 days' WHERE id = $1",
     [session.sessionId],
@@ -203,6 +207,14 @@ async function renewAdminSession(response: Response, session: AdminRefreshSessio
   });
   const refresh = await signAdminRefreshEnvelope(session.sessionId, session.token);
   response.cookie(refreshCookie, refresh, cookieOptions(sessionMaxAge));
+  // Renew the CSRF cookie too, or it expires while the session lives on and every write fails.
+  // Keep a valid value so requests already in flight still match.
+  const csrf = request.cookies[csrfCookie] as string | undefined;
+  response.cookie(
+    csrfCookie,
+    csrf && validCsrfToken(csrf) ? csrf : createCsrfToken(),
+    csrfCookieOptions(),
+  );
 }
 
 export async function requireAdmin(
@@ -267,7 +279,7 @@ export async function requireAdmin(
       clearAdminSession(response);
       throw new ApiError(401, "authentication_required", "Sign in to continue.");
     }
-    await renewAdminSession(response, session);
+    await renewAdminSession(request, response, session);
     request.admin = {
       userId: session.userId,
       email: session.email,
@@ -884,7 +896,7 @@ adminAuthRouter.post(
       clearAdminSession(response);
       throw new ApiError(401, "invalid_refresh", "The session is invalid or expired.");
     }
-    await renewAdminSession(response, session);
+    await renewAdminSession(request, response, session);
     response.status(204).end();
   }),
 );
